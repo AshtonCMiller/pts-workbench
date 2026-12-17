@@ -239,6 +239,8 @@ jobs:
         with:
           node-version: 22
 
+      # (and the delta patches: each changed program file from the versions the channels point at now, made by the
+      # pts-patch program the build made; a beta's own branch channel too)
       - name: Make the update files
         if: steps.version.outputs.exists == 'false'
         shell: bash
@@ -246,7 +248,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.number }}
           TAG: v${{ steps.version.outputs.number }}
           REPO: ${{ github.repository }}
-        run: node scripts/release-files.js
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ "${{ steps.version.outputs.beta }}" = "true" ]; then
+            export CHANNEL=$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-40 | sed -E 's/-+$//')
+          fi
+          node scripts/release-files.js
 
       # A draft until every file is up, so nothing finds a release that's half there
       - name: Create the release (a draft for now)
@@ -307,6 +314,10 @@ jobs:
           }
           for f in app/pts-workbench.exe app/pts-workbench-app.exe app/pts-signin.exe app/pdfium.dll app/pts-vci32.exe "$SETUP"; do
             put "$f" "releases/$TAG/$(basename "$f")" application/octet-stream
+          done
+          # the delta patches (beside the files, before workbench.json lists them)
+          for f in patches/*.patch; do
+            if [ -f "$f" ]; then put "$f" "releases/$TAG/$(basename "$f")" application/octet-stream; fi
           done
           put workbench.json "releases/$TAG/workbench.json" application/json
           if [ "${{ steps.version.outputs.beta }}" = "true" ]; then

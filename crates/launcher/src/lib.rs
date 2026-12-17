@@ -14,7 +14,13 @@
 //!    is used.
 //! 3. When the app exits with [`RESTART_CODE`] ("Restart to update"), picks again and starts the new version.
 //!
-//! This library is also used by the app, for [`started_ok`], [`app_dir`] and the update record.
+//! Before step 1, the launcher looks for a newer version itself (main.rs) and, when there's one, downloads it with a
+//! progress bar on its loading window, so the app opens up to date. Downloading is [`update`], which the app uses too
+//! (in the background, while it's open). Delta patches keep the download small.
+//!
+//! This library is also used by the app, for [`started_ok`], [`app_dir`], the update record and [`update`].
+
+pub mod update;
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -26,7 +32,9 @@ pub const RESTART_CODE: i32 = 75;
 
 /// What this launcher can start. An update that needs a newer launcher says so in `current.json` and is left alone
 /// until a full install brings one (like the Electron app's "shell").
-pub const LAUNCHER_LEVEL: u32 = 1;
+///
+/// 2: the launcher updates the app itself before opening it (with delta patches and a progress bar)
+pub const LAUNCHER_LEVEL: u32 = 2;
 
 /// Set by the launcher for the app: the version it started
 pub const ENV_VERSION: &str = "PTS_WORKBENCH_VERSION";

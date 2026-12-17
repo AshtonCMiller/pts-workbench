@@ -8,6 +8,12 @@
   leave older ones here. (The same file format as the Electron app's src/whats-new.md.)
 -->
 
+## V0.5.9
+
+# Improvements
+- Added update-on-launch, so the app will now quickly check for an update, download it, and install it on launch instead of interrupting your workflow.
+- Added patch updates, so updates that are downloaded tend to be significantly smaller to support quick patches.
+
 ## v0.5.6
 
 # Nothing exciting in this update, just lots of bug fixes.
