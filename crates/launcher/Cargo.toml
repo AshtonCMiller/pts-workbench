@@ -11,6 +11,12 @@ publish.workspace = true
 name = "pts-workbench"
 path = "src/main.rs"
 
+# Makes the delta patches when a release is built (.github/workflows/release.yml, scripts/release-files.js); never
+# shipped
+[[bin]]
+name = "pts-patch"
+path = "src/bin/pts-patch.rs"
+
 # build.rs: the icon in the .exe (Windows only)
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
@@ -18,6 +24,13 @@ winresource = "0.1"
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+# Updates (update.rs), shared with the app: the update server's address (workbench-sync's URL), downloads, each file
+# checked against its SHA-256, and delta patches (zstd with the old file as the reference)
+workbench-net.workspace = true
+workbench-sync = { path = "../sync" }
+sha2.workspace = true
+tokio.workspace = true
+zstd = "0.13"
 
 # The loading window (Windows only): the plain Windows API, so the launcher stays small
 [target.'cfg(windows)'.dependencies]

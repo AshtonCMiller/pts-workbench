@@ -351,6 +351,25 @@ impl Http {
         })
     }
 
+    /// A big file (an update), read piece by piece: `on_piece` gets each piece as it arrives, and stops the download
+    /// by answering `false`. Allowed `at_most` in all (the usual 90 seconds is too short for a big file on a slow
+    /// connection). Gives the status and the whole body (empty when stopped).
+    pub async fn download(&self, url: Url, at_most: Duration, mut on_piece: impl FnMut(&[u8]) -> bool) -> Result<(StatusCode, Vec<u8>)> {
+        let mut res = self.client.get(url).timeout(at_most).send().await?;
+        let status = res.status();
+        let mut body = Vec::with_capacity(res.content_length().unwrap_or(0).min(512 << 20) as usize);
+        if !status.is_success() {
+            return Ok((status, body));
+        }
+        while let Some(piece) = res.chunk().await? {
+            body.extend_from_slice(&piece);
+            if !on_piece(&piece) {
+                return Ok((status, Vec::new()));
+            }
+        }
+        Ok((status, body))
+    }
+
     pub async fn get(&self, url: Url) -> Result<Response> {
         self.send(Self::request(Method::GET, url)).await
     }
