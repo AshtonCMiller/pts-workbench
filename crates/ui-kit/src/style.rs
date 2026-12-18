@@ -1,4 +1,4 @@
-//! The app's colors (the Electron app's, light and dark) and the styles its screens share.
+//! The app's colors (light and dark) and the styles its screens share.
 
 use iced::widget::{button, container, text};
 use iced::{Background, Border, Color, Font, Shadow, Theme, font, theme::Palette};
@@ -209,7 +209,7 @@ pub fn toggle(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     }
 }
 
-/// A plain bordered button ("ghost" in the Electron app)
+/// A plain bordered button ("ghost")
 pub fn ghost(theme: &Theme, status: button::Status) -> button::Style {
     let c = colors(theme);
     button::Style {

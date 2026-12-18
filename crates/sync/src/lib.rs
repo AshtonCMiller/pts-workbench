@@ -1,11 +1,10 @@
-//! Sync between your computers: the Electron app's `sync.js`, the same way, so computers on either app sync together.
+//! Sync between your computers.
 //!
 //! What syncs: flags, hours and your hours for lines, renamed lines, RO lines and Review / Completed, the shift
 //! clock, and which ROs are open in the Workbench (RO numbers and year / make / model only; each computer finds the
 //! VIN itself). Never: VINs, customer details, sign-ins, settings or tab layouts.
 //!
-//! Spiffs sync too, in a document of their own beside the hours ([`Keys::spiffs`]): the Electron app doesn't know
-//! spiffs, and would take them for deleted if they were in its document. Only this app reads that one.
+//! Spiffs sync too, in a document of their own beside the hours ([`Keys::spiffs`]).
 //!
 //! Predictive Pay's setup has a document of its own too ([`Keys::pay`]), saved whole ([`put_whole`],
 //! [`get_whole`]) by whichever of your computers or your phone changed it last.
@@ -31,7 +30,7 @@ use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use workbench_net::{Http, Method, Url};
 
-/// The sync server (the Electron app's `ptsWorkbench.syncUrl`)
+/// The sync server
 pub const URL: &str = "https://pts-sync.parkourdev.workers.dev"; //"https://prodealer.works";
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
@@ -931,7 +930,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_what_the_electron_app_encrypted() {
+    fn reads_what_was_encrypted_before() {
         // made by sync.js's deriveKeys / encrypt (with a fixed IV)
         let keys = derive_keys(" 3590 ", "001234").unwrap();
         assert_eq!(keys.id, "63d4ddc6002fc2804c51631b864f4ba969870cadf93d1f804ad016ffc89f5602");

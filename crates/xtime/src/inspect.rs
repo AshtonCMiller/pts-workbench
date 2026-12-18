@@ -1,4 +1,4 @@
-//! An RO's inspection form, read and changed the way Xtime's RO page does it (the Electron app's `inspect.js`):
+//! An RO's inspection form, read and changed the way Xtime's RO page does it:
 //! the form's categories and items (Green / Yellow / Red, a value, sub-items), the forms the store has and which one
 //! this RO uses; saving an item (a Red one then goes to Xtime's HandleRedInspectionFormItem, as Xtime's page does
 //! when the store uses "common ops"); switching the RO to another form. No customer information is read.

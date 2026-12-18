@@ -28,6 +28,8 @@ pub struct Settings {
     pub xtime_site: bool,
     /// Minutes a notification stays unread before it's sent to your phone (0: never; none: the usual 5)
     pub phone_after: Option<u32>,
+    /// The welcome screen turned off (it shows each time the app opens unless this is set)
+    pub welcome_off: bool,
 }
 
 /// How the app draws its window. Standard: the graphics card, through DirectX 12 on Windows (the way Windows' own apps

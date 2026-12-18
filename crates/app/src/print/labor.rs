@@ -1,4 +1,4 @@
-//! Labor Times' printout (the Electron app's "Print"): the operations picked with their warranty and customer pay
+//! Labor Times' printout: the operations picked with their warranty and customer pay
 //! times, the totals, Ford's warnings and each operation's one-time use parts; or one parts list on its own.
 
 use ford::labor::{CUSTOMER_PAY, hrs, num};

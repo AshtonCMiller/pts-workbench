@@ -1,9 +1,8 @@
 ; PTS Workbench's installer: for this Windows user only, so no admin rights are needed.
 ;
 ; Puts the launcher, the app, the sign-in window and the PDF engine in %LOCALAPPDATA%\Programs\PTS Workbench, makes
-; the desktop and Start menu shortcuts (the same names as the Electron app's, so they're replaced), adds it to
-; Settings > Apps (to uninstall), and starts it. Run with /S it shows nothing: that's how the Electron app moves over
-; (handoff/) and how an update that needs a new launcher installs (crates/app/src/updates.rs).
+; the desktop and Start menu shortcuts, adds it to Settings > Apps (to uninstall), and starts it. Run with /S it shows
+; nothing: that's how an update that needs a new launcher installs (crates/launcher/src/update.rs).
 ; The app's own folder (%APPDATA%\PTS Workbench: settings, hours, sign-ins) is never touched, uninstalling included.
 ;
 ; Built by the GitHub build:  makensis /DVERSION=0.5.0-beta.3 /DNUMVER=0.5.0 /DSRC=<program files> /DICON=<icon.ico>
@@ -20,7 +19,7 @@ ManifestDPIAware true
 !endif
 !define NAME "PTS Workbench"
 !define UNINSTALLER "Uninstall PTS Workbench.exe"
-; (its own key: the Electron app's is under its own id)
+; (named "(new)" from when it sat beside the old app; kept, so installs already out keep one entry)
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PTS Workbench (new)"
 
 Name "${NAME}"
@@ -74,7 +73,6 @@ Section "PTS Workbench"
   File "${SRC}\pts-vci32.exe"
   WriteUninstaller "$INSTDIR\${UNINSTALLER}"
 
-  ; (the same names as the Electron app's shortcuts: those now open this)
   CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\pts-workbench.exe" "" "$INSTDIR\pts-workbench.exe" 0
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\pts-workbench.exe" "" "$INSTDIR\pts-workbench.exe" 0
 
@@ -92,7 +90,7 @@ Section "PTS Workbench"
   WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
 SectionEnd
 
-; Installed: the app starts (silent installs too: the Electron app's move, an update)
+; Installed: the app starts (silent installs too: an update)
 Function .onInstSuccess
   Exec '"$INSTDIR\pts-workbench.exe"'
 FunctionEnd

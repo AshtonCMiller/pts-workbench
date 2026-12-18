@@ -1,4 +1,4 @@
-//! The VIN in PTS (the Electron app's `manual.js`, steps 1 and 2):
+//! The VIN in PTS:
 //!
 //! 1. `/VehicleId/DecodeVehicle?vin=…` → PTS's vehicle IDs, year, name and option codes ([`Vehicle`])
 //! 2. `/publication/Book/workshop/{id}/{vin}` → the book's settings for that vehicle ([`Book`]: its `params` and the

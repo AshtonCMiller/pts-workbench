@@ -150,6 +150,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
             scrollable(container(xv).padding(16).width(Length::Fill))
                 .height(Length::Fill)
                 .remember(format!("xview:{}", ws.ro.ro))
+                .main()
                 .into()
         }
         Tab::ServiceManual => container(manual(app, ws, manual_tab))
@@ -268,6 +269,7 @@ fn maintenance(ws: &Workspace) -> Element<'_, Message> {
     scrollable(container(container(page).max_width(900)).padding(20).center_x(Length::Fill))
         .height(Length::Fill)
         .remember(format!("maint:{}", ws.ro.ro))
+        .main()
         .into()
 }
 
@@ -443,6 +445,7 @@ fn manual<'a>(app: &'a App, ws: &'a Workspace, tab: ManualTab) -> Element<'a, Me
         )
         .height(Length::Fill)
         .remember(format!("manual:{}:{}", ws.ro.ro, tab.label()))
+        .main()
         .into(),
     }
 }

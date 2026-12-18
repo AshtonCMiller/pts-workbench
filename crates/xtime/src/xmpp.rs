@@ -1,5 +1,5 @@
 //! A short connection to Xtime's chat server, as Xtime's page makes to send a message or mark messages read: XMPP
-//! over a WebSocket (the Electron app's `xmppSend` in `chat.js`).
+//! over a WebSocket.
 //!
 //! open the stream → sign in (SASL: SCRAM with the chat token as the password) → open it again → bind → send the
 //! messages → wait a moment for an error → close.

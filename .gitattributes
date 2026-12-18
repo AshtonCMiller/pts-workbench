@@ -16,6 +16,5 @@
 *.woff binary
 *.woff2 binary
 *.ttf binary
-*.asar binary
 *.exe binary
 *.zip binary

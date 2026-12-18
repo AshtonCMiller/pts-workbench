@@ -1,6 +1,5 @@
-//! Service lines, the way Xtime's Add Service window does it (the Electron app's `inspect.js`: catalog, opcodes,
-//! addLine, editLine, deleteLine): the store's services, labor types and dispatch codes; its CDK op codes; adding a
-//! line, changing one already on the RO, deleting one.
+//! Service lines, the way Xtime's Add Service window does it: the store's services, labor types and dispatch codes; its
+//! CDK op codes; adding a line, changing one already on the RO, deleting one.
 //!
 //! What's typed is a [`LineInput`]; [`new_line`] and [`edited_line`] turn it into the line Xtime's window would send
 //! (tested without Xtime).

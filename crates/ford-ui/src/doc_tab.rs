@@ -285,6 +285,7 @@ pub fn view(d: &DocTab) -> Element<'_, DocMsg> {
             scrollable(container(body).padding([0, 16]))
                 .height(Length::Fill)
                 .remember(format!("doc:{}", d.url))
+                .main()
         ]
         .into();
     }
@@ -322,6 +323,7 @@ pub fn view(d: &DocTab) -> Element<'_, DocMsg> {
             scrollable(sheets)
                 .height(Length::Fill)
                 .remember(format!("doc-pdf:{}|{}", d.url, current.map(|c| c.url.as_str()).unwrap_or("")))
+                .main()
                 .into()
         }
     };

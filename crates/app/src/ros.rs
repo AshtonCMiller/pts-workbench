@@ -1,11 +1,11 @@
 //! Your ROs from Xtime: loads the dashboard (and, the first time, your technician ID from your employee number), every
-//! minute while signed in, as the Electron app does. What comes back stays in memory on this computer only.
+//! minute while signed in. What comes back stays in memory on this computer only.
 
 use xtime::dashboard::AssignedRo;
 use xtime::employee::Employee;
 use xtime::{Xtime, paths};
 
-/// How often your ROs are loaded again (the Electron app's pollSeconds)
+/// How often your ROs are loaded again
 pub const EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// A load that worked

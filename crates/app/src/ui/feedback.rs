@@ -405,7 +405,7 @@ fn report_item<'a>(r: &'a Reports, x: &'a Report) -> Element<'a, Message> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn dates_read_like_the_electron_app() {
+    fn dates_read_plainly() {
         assert_eq!(super::date(0), "Jan 1, 1970");
         assert_eq!(super::date(1_763_190_000_000), "Nov 15, 2025");
         assert_eq!(super::date(951_782_400_000), "Feb 29, 2000"); // leap day

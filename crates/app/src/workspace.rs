@@ -1,4 +1,4 @@
-//! The vehicles open in the Workbench, and the tabs each one has (as in the Electron app).
+//! The vehicles open in the Workbench, and the tabs each one has.
 
 use xtime::dashboard::AssignedRo;
 // the vehicle's name and the RO's stage (crates/xtime-ui), under their usual names here

@@ -6,9 +6,11 @@
 //!   anim.rs   the animated widgets: tabs, page, side, modal
 //!   scroll.rs a scrollable whose mouse wheel glides instead of jumping (use it in place of iced's)
 //!   menu.rs   a menu that drops down under something while the mouse is over it
+//!   context.rs a right-click menu, popping up where the mouse is
 //!   qr.rs     QR codes, made and drawn here
 
 pub mod anim;
+pub mod context;
 pub mod menu;
 pub mod qr;
 pub mod scroll;

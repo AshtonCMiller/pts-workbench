@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 # For XTime Data interfacing
 xtime.workspace = true
+# Web requests (chat's own requests: workbench_net::Request, Method)
+workbench-net.workspace = true
 # For shared UI libraries (animations, smooth transitions, etc.)
 ui-kit.workspace = true
 # For UI Drawing

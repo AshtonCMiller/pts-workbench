@@ -1,10 +1,9 @@
-//! "What's new" (the Electron app's, the same way): `whats-new.md` (beside this crate's Cargo.toml) lists the changes
+//! "What's new": `whats-new.md` (beside this crate's Cargo.toml) lists the changes
 //! in plain words, newest first, and is built into the app. Shown as a card:
 //!   • once, after an update installed: the items this computer hasn't been shown yet
 //!   • when an update is downloaded and waiting for a restart: what it brings (its release carries its notes)
 //!   • any time, from Settings
-//! Which items were shown is kept in `whats-new.json` in the app's folder: the Electron app's file and its way of
-//! naming items, so nothing it showed is shown again.
+//! Which items were shown is kept in `whats-new.json` in the app's folder, so nothing is shown twice.
 //!
 //! The file: "## heading" starts an update (a version or a date), "- item" lines under it (an item carries on to the
 //! next line when that line is indented; **bold** and `code` work), and a "# Bug Fixes" / "# Improvements" line (or
@@ -36,7 +35,7 @@ pub struct Shown {
     pub groups: Vec<Group>,
 }
 
-/// Reads the notes (as the Electron app's `parseWhatsNew`)
+/// Reads the notes
 pub fn parse(md: &str) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     let mut cat = String::new();
@@ -108,7 +107,7 @@ pub fn parse(md: &str) -> Vec<Group> {
     groups
 }
 
-/// An item's name in `whats-new.json` (the Electron app's: SHA-1 of its words in lowercase, 12 hex digits)
+/// An item's name in `whats-new.json` (SHA-1 of its words in lowercase, 12 hex digits)
 pub fn key(text: &str) -> String {
     let h = Sha1::digest(text.trim().to_lowercase().as_bytes());
     h.iter().map(|b| format!("{b:02x}")).collect::<String>()[..12].to_string()
@@ -265,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn names_items_as_the_electron_app_does() {
+    fn names_items_by_their_words() {
         // crypto.createHash('sha1').update('hello').digest('hex').slice(0, 12)
         assert_eq!(key("  Hello "), "aaf4c61ddcc5");
     }

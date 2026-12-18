@@ -70,15 +70,22 @@ pub struct FileInfo {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Patch {
-    /// The SHA-256 of the older file it's made from (lowercase hex)
+    /// The SHA-256 of the older file it's made from (lowercase hex), and its size (0: not known), so only files that
+    /// size need reading to find it
     pub from: String,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub from_size: u64,
     /// The patch's own file in the release, its size and SHA-256
     pub name: String,
     pub size: u64,
     pub sha256: String,
 }
 
-/// `updates.json` (shared with the Electron app, which only knew `beta`)
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// `updates.json` (`beta`: from before there were channels)
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Prefs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -124,8 +131,7 @@ pub fn saved_channel(running: &str) -> String {
     channel_from(&saved, running)
 }
 
-/// Keeps the channel picked in `updates.json` (keeping anything else the Electron app wrote there; its own `beta` too,
-/// so a computer that goes back to it keeps getting betas or not). Gives the channel as it was kept.
+/// Keeps the channel picked in `updates.json`. Gives the channel as it was kept.
 pub fn save_channel(channel: &str) -> String {
     let channel = if channel == ANY_BETA {
         ANY_BETA
@@ -138,7 +144,10 @@ pub fn save_channel(channel: &str) -> String {
         .and_then(|t| serde_json::from_str(&t).ok())
         .filter(|v: &serde_json::Value| v.is_object())
         .unwrap_or_else(|| serde_json::json!({}));
-    v["beta"] = serde_json::Value::Bool(channel != STABLE);
+    // (`beta` is from before there were channels: the channel decides now)
+    if let Some(o) = v.as_object_mut() {
+        o.remove("beta");
+    }
     v["channel"] = serde_json::Value::String(channel.to_string());
     if let Some(d) = file.parent() {
         let _ = std::fs::create_dir_all(d);
@@ -358,6 +367,14 @@ impl Hashes {
             .clone()
     }
 
+    /// Its SHA-256, only read when it's the size given (0: any size): most files can be ruled out without reading them
+    fn of_sized(&mut self, path: &Path, size: u64) -> Option<String> {
+        if size != 0 && std::fs::metadata(path).map_or(true, |m| m.len() != size) {
+            return None;
+        }
+        self.of(path)
+    }
+
     fn forget(&mut self, path: &Path) {
         self.0.remove(path);
     }
@@ -424,6 +441,10 @@ fn sources(here: &[PathBuf], updates: &Path, target: &Path) -> Vec<PathBuf> {
             .filter(|p| p.is_dir() && p != target && !out.contains(p))
             .collect();
         more.sort();
+        // the version the launcher starts now first: the one most likely to have the files (or to patch from)
+        if let Some(cur) = crate::read_current(updates).and_then(|c| Path::new(&c.folder).file_name().map(|f| updates.join(f))) {
+            more.sort_by_key(|p| *p != cur);
+        }
         out.extend(more);
     }
     out
@@ -435,12 +456,12 @@ fn plan(m: &Manifest, target: &Path, sources: &[PathBuf], hashes: &mut Hashes) -
     for f in &m.files {
         let name = plain_name(&f.name).ok_or_else(|| format!("a file name that isn't usable ({})", f.name))?;
         let want = f.sha256.to_ascii_lowercase();
-        let step = if hashes.of(&target.join(&name)).as_deref() == Some(want.as_str()) {
+        let step = if hashes.of_sized(&target.join(&name), f.size).as_deref() == Some(want.as_str()) {
             Step::Have
         } else if let Some(src) = sources
             .iter()
             .map(|d| d.join(&name))
-            .find(|p| hashes.of(p).as_deref() == Some(want.as_str()))
+            .find(|p| hashes.of_sized(p, f.size).as_deref() == Some(want.as_str()))
         {
             Step::Copy(src)
         } else {
@@ -453,7 +474,7 @@ fn plan(m: &Manifest, target: &Path, sources: &[PathBuf], hashes: &mut Hashes) -
                     let old = sources
                         .iter()
                         .map(|d| d.join(&name))
-                        .find(|o| hashes.of(o).as_deref() == Some(from.as_str()))?;
+                        .find(|o| hashes.of_sized(o, p.from_size).as_deref() == Some(from.as_str()))?;
                     Some(Step::Patch { patch: p.clone(), old })
                 })
                 .unwrap_or(Step::Fetch)
@@ -681,7 +702,9 @@ pub async fn download(
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for e in entries.flatten() {
                 let p = e.path();
-                let keep = p == target || Some(&p) == running.as_ref() || e.file_name() == "current.json" || e.file_name() == "checked";
+                let keep = p == target
+                    || Some(&p) == running.as_ref()
+                    || ["current.json", "checked", "launcher.log"].iter().any(|n| e.file_name() == *n);
                 if !keep {
                     let _ = if p.is_dir() {
                         std::fs::remove_dir_all(&p)
@@ -779,14 +802,15 @@ mod tests {
         std::fs::write(target.join("done.exe"), b"done").unwrap();
         let file = |name: &str, body: &[u8], patches: Vec<Patch>| FileInfo {
             name: name.into(),
-            size: 1000,
+            size: body.len() as u64,
             sha256: sha256_hex(body),
             patches,
         };
         let patch = |from: &[u8], name: &str| Patch {
             from: sha256_hex(from),
+            from_size: from.len() as u64,
             name: name.into(),
-            size: 10,
+            size: 2,
             sha256: String::new(),
         };
         let m = Manifest {
@@ -812,7 +836,7 @@ mod tests {
             }
         );
         assert_eq!(steps[3].1, Step::Fetch);
-        assert_eq!(bytes_to_get(&m, &steps), 10 + 1000);
+        assert_eq!(bytes_to_get(&m, &steps), 2 + 3);
         let _ = std::fs::remove_dir_all(&root);
     }
 

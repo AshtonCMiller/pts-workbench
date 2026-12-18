@@ -1,5 +1,5 @@
 //! Connected Vehicle: what the vehicle reports to Ford through its modem, asked the way PTS's Connected Vehicle page
-//! and OASIS ask (the Electron app's `manual/connected-vehicle/` and `loadConnectedVehicle`):
+//! and OASIS ask:
 //!
 //!   the status         [`Ford::connected_vehicle`]: `POST /ConnectedVehicle/getCVGroupApiData`, built from the values
 //!                      OASIS writes into its page ([`CvVars`], read with OASIS): odometer, fuel, oil life, 12V battery,

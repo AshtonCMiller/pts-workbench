@@ -1,6 +1,6 @@
 [package]
 name = "hours"
-description = "Your hours: the shift clock, flagged lines, spiffs and the pay-period report (the Electron app's tracker.js)"
+description = "Your hours: the shift clock, flagged lines, spiffs and the pay-period report"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

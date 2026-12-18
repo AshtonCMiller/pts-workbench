@@ -1,9 +1,9 @@
-//! The Labor Times tab (the Electron app's `manual/labor-times/`): Ford's SLTS for the vehicle, redrawn in the app's
+//! The Labor Times tab: Ford's SLTS for the vehicle, redrawn in the app's
 //! style. Search the way SLTS does (by section, operation number, word, part number or the alphabetic index); each
 //! operation is a card with its options (warranty and customer pay time, its one-time use parts, + Add). What's added
 //! goes in the tray on the right: it adds up the warranty time and the customer pay time (× 1.5), warns about Ford's
 //! overlaps and combinations without their base operation, copies the op codes, lists the one-time use parts and
-//! prints. The tray, the search type and the last search are kept with the vehicle (as the Electron app keeps them).
+//! prints. The tray, the search type and the last search are kept with the vehicle.
 //!
 //! SLTS works by posting its form back to itself: the last page it sent is kept here, and the next request posts it
 //! back (crates/ford/src/labor.rs).
@@ -1483,7 +1483,8 @@ pub fn view(v: &LaborView) -> Element<'_, LaborMsg> {
             .id(body_id())
             .on_scroll(|vp| LaborMsg::Scrolled(vp.absolute_offset().y))
             .height(Length::Fill)
-            .width(Length::Fill),
+            .width(Length::Fill)
+            .main(),
             container(tray(v)).height(Length::Fill),
         ]
         .spacing(16)

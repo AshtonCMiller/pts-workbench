@@ -1,4 +1,4 @@
-//! The app updating itself while it's open (the Electron app's `app/updates.js`), from the sync server.
+//! The app updating itself while it's open, from the sync server.
 //!
 //! Looking and downloading are the launcher's ([`launcher::update`]: the release files, delta patches, the update
 //! channels), which it also does before the app opens, with a progress bar. Here: shortly after the app starts and

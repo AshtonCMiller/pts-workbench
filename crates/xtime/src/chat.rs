@@ -1,10 +1,10 @@
-//! Xtime's Dealership chat, with the same requests Xtime's Dealership message center makes (the Electron app's
-//! `chat.js`): your conversations, one conversation's messages, the unread count, and the people you can @mention.
+//! Xtime's Dealership chat, with the same requests Xtime's Dealership message center makes:
+//! your conversations, one conversation's messages, the unread count, and the people you can @mention.
 //! Customer chats are left out. Sending a message and marking messages read go over Xtime's chat server ([`xmpp`]).
 //!
 //! Chat signs in with its own token, asked of Xtime's login service with your Xtime sign-in (as Xtime's page does). Its
-//! settings (your dealer code and Xtime username) come from that token, or from the Electron app's saved copy
-//! ([`ChatConfig`], `xtime-chat.json`). Messages are only kept in memory.
+//! settings (your dealer code and Xtime username) come from that token, or from the copy saved
+//! earlier ([`ChatConfig`], `xtime-chat.json`). Messages are only kept in memory.
 
 use std::collections::HashMap;
 
@@ -15,7 +15,7 @@ use workbench_net::Method;
 use crate::xmpp::{self, Refused};
 use crate::{Error, Result, Xtime, paths, xml};
 
-/// Xtime's chat settings: your dealer code and Xtime username (the Electron app's `xtime-chat.json`, same fields)
+/// Xtime's chat settings: your dealer code and Xtime username
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ChatConfig {
@@ -621,7 +621,7 @@ const CHAT_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 // ---------- asking Xtime ----------
 
 impl Xtime {
-    /// Chat settings saved earlier (the Electron app's `xtime-chat.json`, or from a token); used before asking
+    /// Chat settings saved earlier (`xtime-chat.json`, or from a token); used before asking
     pub fn set_chat_config(&self, c: ChatConfig) {
         self.chat.lock().expect("chat lock").config = Some(c);
     }
@@ -678,7 +678,7 @@ impl Xtime {
         }
         let c = jwt_claims(&token)
             .and_then(|cl| config_from_claims(&cl, store.trim()))
-            .ok_or_else(|| Error::Format("Xtime's chat settings aren't known yet (open Xtime chat once in the old app)".into()))?;
+            .ok_or_else(|| Error::Format("Xtime's chat settings aren't known yet (sign in to Xtime again)".into()))?;
         self.set_chat_config(c.clone());
         Ok((token, c))
     }

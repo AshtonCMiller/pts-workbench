@@ -1,4 +1,4 @@
-//! The Xtime View's inspection form (the Electron app's xtime-view/inspection.js), at the bottom of the RO: each
+//! The Xtime View's inspection form, at the bottom of the RO: each
 //! category's items with Green / Yellow / Red, their sub-items and value box, saved to Xtime as Xtime's page saves them;
 //! the store's other forms to switch to. Pressing a colour it already has clears it; sub-items add to the value.
 

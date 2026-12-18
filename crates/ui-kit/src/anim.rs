@@ -1,4 +1,4 @@
-//! Motion: the app's smooth, slightly bouncy feel (as in the Electron app).
+//! Motion: the app's smooth, slightly bouncy feel.
 //!
 //! * [`tabs`]: a row of tabs whose blue rounded highlight slides to the selected tab, overshooting a touch and
 //!   settling. The highlight is drawn here, behind the tab buttons (their own style only colors the text).
@@ -10,6 +10,9 @@
 //! * [`push`]: a page that slides in from the right over another (a chat conversation over the list), which drifts a
 //!   little to the left under it; going back, it slides off to the right again. The page under it stays as it was
 //!   (where it was scrolled to), since it's never taken away.
+//!
+//! * [`curtain`]: a screen over the whole window (the welcome screen) that lifts away upwards, showing the app
+//!   under it.
 //!
 //! They run themselves: while moving they ask iced for the next frame; when still, they cost nothing.
 
@@ -1304,5 +1307,159 @@ impl<Message> Widget<Message, Theme, Renderer> for Dot {
 impl<'a, Message: 'a> From<Dot> for Element<'a, Message> {
     fn from(d: Dot) -> Self {
         Element::new(d)
+    }
+}
+
+// =====================================================================================================================
+// A screen over everything that lifts away (the welcome screen)
+// =====================================================================================================================
+
+/// How long a curtain takes to lift away
+pub const LIFT: Duration = Duration::from_millis(480);
+
+pub struct Curtain<'a, Message> {
+    content: Element<'a, Message>,
+    lifting: Option<Instant>,
+}
+
+/// `content` over the whole window; once `lifting` (since), it rises smoothly out of the top (easing in and out, no
+/// bounce), and is gone after [`LIFT`]
+pub fn curtain<'a, Message>(content: impl Into<Element<'a, Message>>, lifting: Option<Instant>) -> Curtain<'a, Message> {
+    Curtain {
+        content: content.into(),
+        lifting,
+    }
+}
+
+impl<Message> Curtain<'_, Message> {
+    /// How far up it's drawn (0 = in place, 1 = a whole height)
+    fn up(&self) -> f32 {
+        let Some(s) = self.lifting else { return 0.0 };
+        let t = progress(s, LIFT);
+        // smooth: easing in and out, no bounce
+        t * t * (3.0 - 2.0 * t)
+    }
+}
+
+impl<'a, Message> Widget<Message, Theme, Renderer> for Curtain<'a, Message> {
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn layout(&self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let child = self.content.as_widget().layout(&mut tree.children[0], renderer, limits);
+        layout::Node::with_children(child.size(), vec![child])
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let Some(child) = layout.children().next() else { return };
+        let up = self.up();
+        if up == 0.0 {
+            self.content
+                .as_widget()
+                .draw(&tree.children[0], renderer, theme, style, child, cursor, viewport);
+            return;
+        }
+        let bounds = layout.bounds();
+        renderer.with_layer(*viewport, |r| {
+            r.with_translation(Vector::new(0.0, -bounds.height * up), |r| {
+                self.content
+                    .as_widget()
+                    .draw(&tree.children[0], r, theme, style, child, mouse::Cursor::Unavailable, viewport);
+            });
+        });
+    }
+
+    fn on_event(
+        &mut self,
+        tree: &mut Tree,
+        event: Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) -> event::Status {
+        if let Some(s) = self.lifting {
+            // lifting: the app under it gets the mouse and keyboard already
+            if s.elapsed() < LIFT {
+                shell.request_redraw(window::RedrawRequest::NextFrame);
+            }
+            return event::Status::Ignored;
+        }
+        let Some(child) = layout.children().next() else {
+            return event::Status::Ignored;
+        };
+        let status = self.content.as_widget_mut().on_event(
+            &mut tree.children[0],
+            event.clone(),
+            child,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+        // while it's down, nothing under it is clicked or scrolled
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_) | mouse::Event::WheelScrolled { .. })
+                if cursor.is_over(layout.bounds()) =>
+            {
+                event::Status::Captured
+            }
+            _ => status,
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        if self.lifting.is_some() {
+            return mouse::Interaction::default();
+        }
+        layout
+            .children()
+            .next()
+            .map(|child| {
+                self.content
+                    .as_widget()
+                    .mouse_interaction(&tree.children[0], child, cursor, viewport, renderer)
+            })
+            .unwrap_or_default()
+    }
+
+    fn operate(&self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn widget::Operation) {
+        if let Some(child) = layout.children().next() {
+            self.content.as_widget().operate(&mut tree.children[0], child, renderer, operation);
+        }
+    }
+}
+
+impl<'a, Message: 'a> From<Curtain<'a, Message>> for Element<'a, Message> {
+    fn from(c: Curtain<'a, Message>) -> Self {
+        Element::new(c)
     }
 }

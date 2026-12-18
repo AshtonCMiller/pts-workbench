@@ -1,4 +1,4 @@
-//! OASIS for a VIN: Ford's server-built OASIS page, read for what the app shows (the Electron app's `manual/oasis/`):
+//! OASIS for a VIN: Ford's server-built OASIS page, read for what the app shows:
 //! the vehicle's information (grouped), field service actions (recalls), warning messages, and warranty coverage,
 //! each coverage checked against the warranty start date and the odometer ([`check`]).
 

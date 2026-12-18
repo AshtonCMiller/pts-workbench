@@ -1,8 +1,7 @@
 //! Your hours: the shift clock, the lines you've flagged (paid hours) and the spiffs you've turned in, with the
-//! pay-period report. The Electron app's `tracker.js`, ported; the file is the same shape as its `tracking.json`
-//! (field names and all), so hours carry over from it ([`Hours::import_electron`]). Nothing here is sent anywhere.
+//! pay-period report. Nothing here is sent anywhere.
 //!
-//! Times are milliseconds since 1970 (as in the Electron app). Days and pay periods are the computer's local ones;
+//! Times are milliseconds since 1970. Days and pay periods are the computer's local ones;
 //! the functions that need them take the time zone, so tests can use UTC.
 
 pub mod pay;
@@ -22,7 +21,7 @@ fn round2(n: f64) -> f64 {
 
 // ---------- the file ----------
 
-/// Everything kept (the Electron app's tracking.json, plus spiffs)
+/// Everything kept
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Hours {
@@ -36,16 +35,14 @@ pub struct Hours {
     /// The latest any of your computers closed the app (from sync)
     pub last_closed_all: Option<i64>,
     pub next_flag_id: u64,
-    /// Spiffs turned in, by RO number (the Rust app's; the Electron app keeps this field as it is)
+    /// Spiffs turned in, by RO number
     pub spiffs: BTreeMap<String, Spiff>,
-    /// The ROs open in the Workbench, by RO number (no VIN): what the Electron app's sync carries between your
-    /// computers (`w/RO` records), as it names it
+    /// The ROs open in the Workbench, by RO number (no VIN): what sync carries between your computers (`w/RO`
+    /// records)
     #[serde(rename = "openROs")]
     pub open_ros: BTreeMap<String, OpenRo>,
     /// Who closed an RO that was open (from sync: "app", or "old" for an app that didn't know about open ROs)
     pub open_closed_by: BTreeMap<String, String>,
-    /// The Electron app's hours have been brought over (once)
-    pub imported_from_electron: bool,
     /// Anything else the file has (kept as it is)
     #[serde(flatten)]
     pub other: Map<String, Value>,
@@ -231,7 +228,7 @@ pub struct XLine {
     pub primary: bool,
 }
 
-/// The hours' lines for an RO's lines from Xtime, keyed as the Electron app keys them: the line letter; when a letter
+/// The hours' lines for an RO's lines from Xtime, keyed by the line letter; when a letter
 /// has more than one line, "B:diag" for its concern (the diag) and "B", "B:2"… for the rest, so each can be flagged
 /// on its own and keys stay the same. In Xtime's order, each letter's diag first.
 pub fn line_keys(lines: &[XLine]) -> Vec<TLine> {
@@ -404,41 +401,6 @@ impl Hours {
         std::fs::rename(tmp, path)
     }
 
-    /// Brings the Electron app's hours over, once: its ROs, flags and shifts (spiffs and anything already here stay).
-    /// Returns how many flags came over; `None` when there was nothing to bring (or it's been done).
-    pub fn import_electron(&mut self, electron_file: &Path) -> Option<usize> {
-        if self.imported_from_electron {
-            return None;
-        }
-        let old: Hours = serde_json::from_str(&std::fs::read_to_string(electron_file).ok()?).ok()?;
-        self.imported_from_electron = true;
-        let count = old.flags.len();
-        for (ro, rec) in old.ros {
-            self.ros.entry(ro).or_insert(rec);
-        }
-        // flags get new numbers after any already here, so none clash
-        let mut next = self.next_flag_id.max(1);
-        for mut f in old.flags {
-            if self.flag_for(&f.ro, &f.key).is_some() {
-                continue;
-            }
-            f.id = next;
-            next += 1;
-            self.flags.push(f);
-        }
-        self.next_flag_id = next;
-        let mut shifts = old.shifts;
-        shifts.extend(std::mem::take(&mut self.shifts));
-        shifts.sort_by_key(|s| s.start);
-        self.shifts = shifts;
-        self.last_seen = self.last_seen.max(old.last_seen);
-        self.last_closed = self.last_closed.max(old.last_closed);
-        for (ro, o) in old.open_ros {
-            self.open_ros.entry(ro).or_insert(o);
-        }
-        Some(count)
-    }
-
     // ----- the shift clock -----
 
     pub fn open_shift(&self) -> Option<&Shift> {
@@ -591,7 +553,7 @@ impl Hours {
         }
     }
 
-    /// An RO's lines that count, each with what it pays and whether it's flagged (the Electron app's `roSummary`)
+    /// An RO's lines that count, each with what it pays and whether it's flagged
     pub fn ro_summary(&self, ro: &str) -> Option<RoSummary> {
         let rec = self.ros.get(ro)?;
         let lines: Vec<LineRow> = rec
@@ -765,7 +727,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_lines_like_the_electron_app() {
+    fn keys_lines_by_letter() {
         let keys: Vec<String> = line_keys(&[
             x(0, "A", true, 1.0),
             x(1, "B", false, 0.5),
@@ -852,8 +814,8 @@ mod tests {
     }
 
     #[test]
-    fn reads_and_brings_over_the_electron_file() {
-        let electron = r#"{
+    fn reads_and_saves_the_file() {
+        let file_text = r#"{
             "ros": { "820367": { "lines": { "A": { "key": "A", "dms": "A", "complaint": "Noise", "service": "",
                 "hours": 1.2, "override": 1.5, "name": null, "approved": false, "primary": true, "declined": false,
                 "completed": true } }, "order": ["A"], "ymm": "2026 Ford Bronco", "touched": 1, "onList": "77", "tag": "T1" } },
@@ -864,9 +826,9 @@ mod tests {
         }"#;
         let dir = std::env::temp_dir().join(format!("hours-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("tracking.json");
-        std::fs::write(&file, electron).unwrap();
-        let mut h = Hours::default();
+        let file = dir.join("hours.json");
+        std::fs::write(&file, file_text).unwrap();
+        let mut h = Hours::load(&file);
         h.set_spiffed(
             "1",
             Some(Spiff {
@@ -874,8 +836,6 @@ mod tests {
                 ..Default::default()
             }),
         );
-        assert_eq!(h.import_electron(&file), Some(1));
-        assert_eq!(h.import_electron(&file), None); // once
         assert_eq!(h.flags[0].hours, 1.5);
         assert!(h.flags[0].confirmed);
         assert_eq!(h.ros["820367"].lines["A"].paid(), 1.5);
@@ -883,14 +843,14 @@ mod tests {
         assert_eq!(h.shifts.len(), 1);
         assert!(h.spiffed("1").is_some());
         // and it saves and loads back the same
-        let saved = dir.join("hours.json");
+        let saved = dir.join("hours-saved.json");
         h.save(&saved).unwrap();
         assert_eq!(Hours::load(&saved), h);
         std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
-    fn keeps_open_ros_as_the_electron_app_names_them() {
+    fn keeps_open_ros() {
         let h: Hours =
             serde_json::from_str(r#"{"openROs":{"820367":{"ymm":"2023 Ford Bronco Sport"}},"openClosedBy":{"1":"app"}}"#).unwrap();
         assert_eq!(h.open_ros["820367"].ymm, "2023 Ford Bronco Sport");

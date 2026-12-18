@@ -200,7 +200,7 @@ pub fn dashboard<'a>(ros: &'a [AssignedRo], search: &str) -> Element<'a, RosMsg>
     let table = container(
         column![
             container(header).padding([8, 10]),
-            scrollable(rows).height(Length::Fill).remember("my-ros")
+            scrollable(rows).height(Length::Fill).remember("my-ros").main()
         ]
         .spacing(2),
     )

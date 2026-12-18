@@ -16,6 +16,10 @@
 //! changes (another tab shown and back, a card or a notification popping up over the window), so the pages people
 //! scroll through say who they are with a key ("oasis:VIN"). Two pages in the same spot with different keys each keep
 //! their own place. [`forget`] lets go of them (a vehicle closed).
+//!
+//! `.main()` marks the page's main content (the Xtime View, a Workshop Manual procedure, OASIS…: not a sidebar or a
+//! list of contents), which [`nudge_main`] glides with the arrow keys. With more than one showing (a bulletin slid
+//! in over its list), the one on top: the last drawn.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -45,6 +49,7 @@ pub struct Smooth<'a, Message> {
     inner: Scrollable<'a, Message, Theme, Renderer>,
     id: Option<widget::Id>,
     key: Option<String>,
+    main: bool,
 }
 
 pub fn scrollable<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Smooth<'a, Message> {
@@ -52,6 +57,7 @@ pub fn scrollable<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> 
         inner: Scrollable::new(content),
         id: None,
         key: None,
+        main: false,
     }
 }
 
@@ -111,6 +117,11 @@ impl<'a, Message: 'a> Smooth<'a, Message> {
         self.key = Some(key.into());
         self
     }
+    /// The page's main content: the arrow keys scroll it (see the module's notes)
+    pub fn main(mut self) -> Self {
+        self.main = true;
+        self
+    }
 }
 
 /// The widget itself: iced's scrollable inside, fed the wheel a little at a time
@@ -120,6 +131,8 @@ struct Glide<'a, Message> {
     id: Option<widget::Id>,
     /// Whose place it keeps
     key: Option<String>,
+    /// The page's main content (the arrow keys scroll it)
+    main: bool,
 }
 
 #[derive(Default)]
@@ -133,6 +146,8 @@ struct State {
     /// Whose place it keeps, and that it's to go back there (on its next frame: it's been laid out by then)
     key: Option<String>,
     restore: bool,
+    /// The page's main content (the arrow keys scroll it)
+    main: bool,
 }
 
 impl State {
@@ -147,6 +162,7 @@ impl<'a, Message: 'a> From<Smooth<'a, Message>> for Element<'a, Message> {
             inner: s.inner.into(),
             id: s.id,
             key: s.key,
+            main: s.main,
         })
     }
 }
@@ -168,6 +184,7 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Glide<'a, Message> {
         tree::State::new(State {
             key: self.key.clone(),
             restore: self.key.is_some(),
+            main: self.main,
             ..State::default()
         })
     }
@@ -179,6 +196,7 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for Glide<'a, Message> {
     fn diff(&self, tree: &mut Tree) {
         // another page in its spot (another key): that one's place, not this one's
         let state = tree.state.downcast_mut::<State>();
+        state.main = self.main;
         if state.key != self.key {
             state.key = self.key.clone();
             state.restore = true;
@@ -567,5 +585,84 @@ impl Operation<Option<f32>> for Nudge {
 
     fn finish(&self) -> Outcome<Option<f32>> {
         Outcome::Some(Some(self.from))
+    }
+}
+
+/// Glides the page's main content (the scrollable marked `.main()`; the one on top when more than one shows) by `by`
+/// pixels (down is positive): the arrow keys. Map its answer to a message (any: it only has the app draw again, which
+/// starts the glide). Nothing while a text field has the keyboard (its own arrows), or with no
+/// main content showing (a website, a list).
+pub fn nudge_main(by: f32) -> Task<()> {
+    iced::advanced::widget::operate(FindMain {
+        mains: 0,
+        typing: false,
+        by,
+    })
+}
+
+/// First: how many main contents there are (the last is the one on top), and whether a field's being typed in
+struct FindMain {
+    mains: usize,
+    typing: bool,
+    by: f32,
+}
+
+impl Operation for FindMain {
+    fn container(&mut self, _id: Option<&widget::Id>, _bounds: Rectangle, operate_on_children: &mut dyn FnMut(&mut dyn Operation)) {
+        operate_on_children(self);
+    }
+
+    fn focusable(&mut self, state: &mut dyn widget::operation::Focusable, _id: Option<&widget::Id>) {
+        self.typing |= state.is_focused();
+    }
+
+    fn custom(&mut self, state: &mut dyn Any, _id: Option<&widget::Id>) {
+        if state.downcast_ref::<State>().is_some_and(|s| s.main) {
+            self.mains += 1;
+        }
+    }
+
+    fn finish(&self) -> Outcome<()> {
+        if self.typing || self.mains == 0 {
+            return Outcome::None;
+        }
+        Outcome::Chain(Box::new(GlideMain {
+            index: self.mains - 1,
+            seen: 0,
+            by: self.by,
+        }))
+    }
+}
+
+/// Then: that one's glide given the distance (it glides there over the next frames, as the wheel does)
+struct GlideMain {
+    index: usize,
+    seen: usize,
+    by: f32,
+}
+
+impl Operation for GlideMain {
+    fn container(&mut self, _id: Option<&widget::Id>, _bounds: Rectangle, operate_on_children: &mut dyn FnMut(&mut dyn Operation)) {
+        operate_on_children(self);
+    }
+
+    fn custom(&mut self, state: &mut dyn Any, _id: Option<&widget::Id>) {
+        let Some(s) = state.downcast_mut::<State>().filter(|s| s.main) else {
+            return;
+        };
+        if self.seen == self.index {
+            if !s.gliding() {
+                s.last = Some(Instant::now());
+            }
+            // (in the wheel's direction: up is positive)
+            s.left = s.left + Vector::new(0.0, -self.by);
+            s.at = None;
+        }
+        self.seen += 1;
+    }
+
+    // (an answer, so the app draws again: the glide runs on its frames)
+    fn finish(&self) -> Outcome<()> {
+        Outcome::Some(())
     }
 }

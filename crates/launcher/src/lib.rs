@@ -1,8 +1,8 @@
-//! Starting PTS Workbench, the Rust version of the Electron app's `boot.js`.
+//! Starting PTS Workbench.
 //!
 //! The installer puts two programs side by side: the launcher (`pts-workbench`, what people start) and the app
 //! (`pts-workbench-app`). Updates are new app versions downloaded into the app's folder, under `versions\<version>\`,
-//! with `versions\current.json` naming the one to use (not the Electron app's `app-updates`, which it tidies). No
+//! with `versions\current.json` naming the one to use. No
 //! installer and no admin rights are needed for them.
 //! The launcher itself only changes with a full install, so it stays small and careful.
 //!
@@ -31,10 +31,11 @@ use serde::{Deserialize, Serialize};
 pub const RESTART_CODE: i32 = 75;
 
 /// What this launcher can start. An update that needs a newer launcher says so in `current.json` and is left alone
-/// until a full install brings one (like the Electron app's "shell").
+/// until a full install brings one.
 ///
 /// 2: the launcher updates the app itself before opening it (with delta patches and a progress bar)
-pub const LAUNCHER_LEVEL: u32 = 2;
+/// 3: that update's speed is measured only while downloading (getting ready no longer cuts it short)
+pub const LAUNCHER_LEVEL: u32 = 3;
 
 /// Set by the launcher for the app: the version it started
 pub const ENV_VERSION: &str = "PTS_WORKBENCH_VERSION";
@@ -93,7 +94,7 @@ pub fn app_dir() -> PathBuf {
     PathBuf::from(".pts-workbench")
 }
 
-/// Where downloaded versions go (the Electron app keeps its own in `app-updates`, and clears out what it doesn't know)
+/// Where downloaded versions go
 pub fn updates_dir() -> PathBuf {
     app_dir().join("versions")
 }
@@ -225,6 +226,22 @@ pub fn choose(installed_dir: &Path, updates: &Path) -> Choice {
     cur.tries += 1;
     write_current(updates, &cur);
     Choice::Downloaded { exe, version: cur.version }
+}
+
+/// The version [`choose`] would start now, without counting it as a try (the launcher looking for updates first)
+pub fn chosen_version(_installed_dir: &Path, updates: &Path) -> String {
+    let Some(cur) = read_current(updates) else {
+        return INSTALLED_VERSION.to_string();
+    };
+    let usable = !cur.folder.is_empty() && !cur.bad && cur.launcher <= LAUNCHER_LEVEL && cur.tries < 2;
+    let wanted = compare_versions(&cur.version, INSTALLED_VERSION) == Ordering::Greater
+        || (cur.downgrade && cur.installed.as_deref() == Some(INSTALLED_VERSION));
+    let exe = Path::new(&cur.folder).file_name().map(|f| updates.join(f).join(APP_EXE));
+    if usable && wanted && exe.is_some_and(|e| e.is_file()) {
+        cur.version
+    } else {
+        INSTALLED_VERSION.to_string()
+    }
 }
 
 /// Sets a downloaded version aside (it exited with an error before its window was up)

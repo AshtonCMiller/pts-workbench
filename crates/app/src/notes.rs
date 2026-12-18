@@ -1,4 +1,4 @@
-//! Notifications (the Electron app's 🔔, notifications.js): what happened on your ROs and in chat while you were
+//! Notifications: what happened on your ROs and in chat while you were
 //! busy. Each is kept in the app's list (the bell), on this computer only: the newest 100 from the last 7 days, in
 //! `notifications.json`. A new one also pops up in the corner for a few seconds and flashes the app's taskbar button.
 //! Clicking one that's about an RO goes to that RO.

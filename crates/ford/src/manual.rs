@@ -1,5 +1,4 @@
-//! The Workshop Manual for a VIN (the Electron app's `manual.js` steps 3 and 4, and `manual/viewer/contents.js`,
-//! `vehicle-filter.js`, `procedure.js`):
+//! The Workshop Manual for a VIN (steps 3 and 4 after [`crate::vehicle`]):
 //!
 //! 3. the contents: Ford's "tree and cover" page (asked as Ford's own manual page asks), kept on disk for a week
 //!    (a new manual release gets a new file), read into folders and procedures ([`Toc`]); Ford marks which options

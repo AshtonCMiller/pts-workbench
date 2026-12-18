@@ -1,4 +1,4 @@
-//! Your ROs from Xtime's dashboard (the Electron app's `dashboard.js`): the same data Xtime's own dashboard loads,
+//! Your ROs from Xtime's dashboard: the same data Xtime's own dashboard loads,
 //! reduced to what the app shows for one technician (RO, tag, vehicle, mode, waiting flags, dashboard columns).
 //! The customer's last name is the only customer detail kept, as Xtime's dashboard shows it, and only on this computer.
 

@@ -1,5 +1,4 @@
-//! Wiring diagrams: Ford's wiring book for a vehicle, the way PTS's /wiring pages load it (the Electron app's
-//! `wiringInfo` … `wiringLocations`):
+//! Wiring diagrams: Ford's wiring book for a vehicle, the way PTS's /wiring pages load it:
 //!
 //!   /wiring/TableOfContents?…           the book's settings, written into the page (its release, vehicle ID, title)
 //!   …/wiring/TableofContent (JSON)      the diagrams ("cells"): { Title, Type: Page | Connectors | LocIndex, Number,

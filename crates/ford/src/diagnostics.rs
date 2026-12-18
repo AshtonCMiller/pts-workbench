@@ -1,4 +1,4 @@
-//! Diagnostics: Ford's "Enhanced Search" for a vehicle (the Electron app's `diagSearch`). Type DTCs and/or words;
+//! Diagnostics: Ford's "Enhanced Search" for a vehicle. Type DTCs and/or words;
 //! the results come back grouped as Ford's Diagnostics tab groups them: TSB / GSB / SSM, pinpoint tests, workshop
 //! procedures, PC/ED, wiring, support videos. The same two requests Ford's tab makes:
 //!   1. `/Diagnostics/UnifiedSearch?VIN=…`: the vehicle's article numbers and book codes (written into the page)
@@ -264,7 +264,7 @@ fn s(v: &Value) -> String {
     }
 }
 
-/// One of Ford's results, as the app opens it (the Electron app's `diagResult`)
+/// One of Ford's results, as the app opens it
 pub fn read_result(r: &Value, ctx: &DiagContext) -> DiagResult {
     let mut out = DiagResult {
         source: s(&r["source"]),

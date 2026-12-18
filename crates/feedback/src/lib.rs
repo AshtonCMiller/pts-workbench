@@ -1,5 +1,4 @@
-//! Feedback: bug reports and feature ideas, sent to the app's sync server (`sync-server/src/worker.js`, `/v1/reports`),
-//! the same requests as the Electron app's `workbench/feedback.js`.
+//! Feedback: bug reports and feature ideas, sent to the app's sync server (`sync-server/src/worker.js`, `/v1/reports`).
 //!
 //! A report carries the person's name, what they wrote, the app version, the computer's system and which screen they
 //! were on: never VINs, RO numbers or customer details. Each computer has a random reporter ID ([`reporter_id`]) so
@@ -176,8 +175,8 @@ fn failed(res: &Response) -> Error {
     }
 }
 
-/// This computer's reporter ID (32 hex characters), kept in `reporter.json` in the app's folder: the same file as the
-/// Electron app's, so its "My reports" carry over. Made the first time.
+/// This computer's reporter ID (32 hex characters), kept in `reporter.json` in the app's folder, so "My reports" stay
+/// the same between starts. Made the first time.
 pub fn reporter_id(app_dir: &std::path::Path) -> String {
     let file = app_dir.join("reporter.json");
     let valid = |s: &str| s.len() == 32 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
@@ -349,7 +348,7 @@ mod tests {
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
         assert_eq!(reporter_id(&dir), id); // the same next time
         std::fs::write(dir.join("reporter.json"), r#"{"id":"0123456789abcdef0123456789abcdef"}"#).unwrap();
-        assert_eq!(reporter_id(&dir), "0123456789abcdef0123456789abcdef"); // the Electron app's, when there
+        assert_eq!(reporter_id(&dir), "0123456789abcdef0123456789abcdef"); // the one kept, when there
         std::fs::remove_dir_all(&dir).ok();
     }
 }

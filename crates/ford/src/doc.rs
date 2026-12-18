@@ -1,7 +1,7 @@
 //! Ford's documents (TSB / GSB / SSM articles, FSA documents; the Workshop Manual's procedures later) turned into a
 //! plain document the app draws in its own style ([`Block`]s of [`Inline`]s): headings, paragraphs, lists, tables,
 //! pictures, rules. Ford's own styling, scripts, forms and hidden parts are left out; links and pictures get full
-//! addresses. (The Electron app's `tsb/article.js` `redraw`, without a browser.)
+//! addresses.
 
 use std::cell::RefCell;
 use std::collections::HashSet;

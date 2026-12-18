@@ -93,7 +93,7 @@ pub fn card<'a>(
 ) -> Element<'a, HoursMsg> {
     // Predictive Pay's setup, in place of the report
     if let Some(form) = &hv.pay_form {
-        return container(scrollable(container(pay::form(form)).padding(24)))
+        return container(scrollable(container(pay::form(form)).padding(24)).main())
             .width(900)
             .style(style::floating_card)
             .into();
@@ -163,9 +163,9 @@ pub fn card<'a>(
     ]
     .spacing(18);
     let phase = hv.changed.map(anim::Phase::Entering).unwrap_or_default();
-    container(scrollable(
-        container(column![head, anim::page(body, phase).on_card()].spacing(16)).padding(24),
-    ))
+    container(
+        scrollable(container(column![head, anim::page(body, phase).on_card()].spacing(16)).padding(24)).main(),
+    )
     .width(900)
     .style(style::floating_card)
     .into()

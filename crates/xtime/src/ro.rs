@@ -1,4 +1,4 @@
-//! One RO, as Xtime's own RO page reads it (the Electron app's `ro.js`, `{ type: 'view' }`): the header, vehicle,
+//! One RO, as Xtime's own RO page reads it: the header, vehicle,
 //! people, flags and every line with its notes and parts; and marking a line done, like Xtime's Done button.
 //! The customer (name, phone, email, address) is never read out of what Xtime sends.
 

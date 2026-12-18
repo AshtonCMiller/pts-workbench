@@ -1,4 +1,4 @@
-//! The Wiring tab (the Electron app's `manual/wiring/`): the vehicle's wiring book from Ford, drawn in the app.
+//! The Wiring tab: the vehicle's wiring book from Ford, drawn in the app.
 //!
 //!   * The contents: Ford's list of diagrams, gray (or left out with "Only this vehicle") when they don't apply to
 //!     this VIN; a filter box, by number or by name. Enter (or Search) searches Ford's wiring for components,
@@ -1028,7 +1028,10 @@ fn search_results<'a>(w: &'a WiringView, s: &'a SearchState) -> Element<'a, Wiri
             }
             column![
                 tabs.wrap(),
-                scrollable(col).height(Length::Fill).remember(format!("wiring-search:{}", w.vin))
+                scrollable(col)
+                    .height(Length::Fill)
+                    .remember(format!("wiring-search:{}", w.vin))
+                    .main()
             ]
             .spacing(10)
             .height(Length::Fill)

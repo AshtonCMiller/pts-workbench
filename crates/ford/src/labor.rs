@@ -1,15 +1,13 @@
-//! Labor times: Ford's SLTS (Service Labor Time Standards) for a vehicle, as the Electron app's Labor Times tab reads
-//! it (`manual/labor-times/`). SLTS is an old ASP.NET page that works by posting its form back to itself: the last page
-//! it sent is kept (by the tab, [`SltsPage`]) and the next request posts its form back, filled in the way SLTS's own
-//! controls would.
+//! Labor times: Ford's SLTS (Service Labor Time Standards) for a vehicle. SLTS is an old ASP.NET page that works by
+//! posting its form back to itself: the last page it sent is kept (by the tab, [`SltsPage`]) and the next request posts
+//! its form back, filled in the way SLTS's own controls would.
 //!
 //!   reading its pages     the search form ([`read_form`]), the report ([`parse_report`]: operations, their options,
 //!                         combinations, supplements and overlaps), anything else it shows ([`read_raw`]), Word
 //!                         Search's matches ([`read_matches`]), one-time use parts ([`read_parts_page`])
 //!   asking it             [`Ford::slts_start`], [`Ford::slts_post_back`], [`Ford::slts_word_search`],
 //!                         [`Ford::slts_parts`]
-//!   what's kept           [`Saved`]: the tray, the search type, the last search (the Electron app's own format, so
-//!                         it carries over both ways)
+//!   what's kept           [`Saved`]: the tray, the search type, the last search
 
 use serde::{Deserialize, Serialize};
 
@@ -36,7 +34,7 @@ impl SltsPage {
 
 // ---------- kept with the vehicle ----------
 
-/// What's kept for a vehicle's Labor Times (the Electron app's tab state: `{ tray, type, pick, q }`)
+/// What's kept for a vehicle's Labor Times (`{ tray, type, pick, q }`)
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Saved {
@@ -112,7 +110,7 @@ pub fn num(t: &str) -> Option<f64> {
     if ok { t.parse().ok() } else { None }
 }
 
-/// Hours as the Electron app shows them: 1.5 → "1.5", 1.25 → "1.25", 2 → "2.0"
+/// Hours as they're shown: 1.5 → "1.5", 1.25 → "1.25", 2 → "2.0"
 pub fn hrs(n: f64) -> String {
     let s = format!("{:.2}", (n * 100.0).round() / 100.0);
     match s.strip_suffix('0') {
@@ -1679,7 +1677,7 @@ mod tests {
         );
         let (w, actual) = tray_total(&tray);
         assert_eq!((hrs(w), actual), ("3.7".into(), 1));
-        // kept in the Electron app's format
+        // kept as `{ tray, type, pick, q }`
         let s = Saved {
             tray: tray[..1].to_vec(),
             kind: "Operation".into(),

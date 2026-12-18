@@ -114,12 +114,10 @@ pub fn view(d: &Diag, ro: Option<RoInfo>) -> Element<'_, Message> {
 
 /// A page that scrolls, its cards centred
 pub(crate) fn scrolling<'a>(body: impl Into<Element<'a, Message>>, max_width: f32) -> Element<'a, Message> {
-    container(scrollable(
-        container(container(body).max_width(max_width)).padding(24).center_x(Length::Fill),
-    ))
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    container(scrollable(container(container(body).max_width(max_width)).padding(24).center_x(Length::Fill)).main())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 fn error_banner(e: &str) -> Element<'_, Message> {

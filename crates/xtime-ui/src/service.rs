@@ -1,4 +1,4 @@
-//! The Add Service window's state and what it does (the Electron app's xtime-view/service-editor.js): picking one
+//! The Add Service window's state and what it does: picking one
 //! of the store's services, the CDK op code (searched as you type), colour, labor type, hours and prices, dispatch
 //! code and duration, details and notes; also used to edit a line already on the RO. What's filled in starts the way
 //! Xtime's own window starts it (the service's name in Details, Concern and Correction; its op code, or M), and

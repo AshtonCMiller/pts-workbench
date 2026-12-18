@@ -1,7 +1,7 @@
 //! Web requests with the app's sign-in cookies.
 //!
 //! One [`Http`] per window/profile: it holds that profile's cookies (its Xtime and Ford sign-ins) and every part
-//! (Xtime, Ford) makes its requests through it, like the Electron app's per-window session. The cookies can be saved
+//! (Xtime, Ford) makes its requests through it. The cookies can be saved
 //! to a file in the profile's folder and loaded on the next start, so you stay signed in.
 //!
 //! Signing in itself happens in Xtime's / Ford's own sign-in pages (a small sign-in window); the cookies those pages

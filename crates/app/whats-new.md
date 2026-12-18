@@ -5,8 +5,22 @@
   Add new items at the TOP: a "## heading" (the version, or a name for the update), then one "- item" per change.
   "# Improvements" / "# Bug Fixes" under a heading groups the items after it. An item can carry on to the next line
   if that line is indented. **bold** and `code` work. Each item is only shown once on each computer, so it's fine to
-  leave older ones here. (The same file format as the Electron app's src/whats-new.md.)
+  leave older ones here.
 -->
+
+## v0.6.0
+
+# Improvements
+- A new **welcome screen** when Workbench opens: it greets you, shows today at a glance (your ROs, your flagged hours,
+  ROs waiting on parts), and checks whether IDS, FDRS or VCI Software has an update on Ford's download page. Turn it
+  off with its checkbox, or in Settings › Appearance.
+- The **↑ and ↓ arrow keys** now scroll the page you're looking at (the Xtime View, a Workshop Manual procedure,
+  OASIS, TSBs and so on), without moving the sidebar or the contents.
+- Right-click a procedure in the Workshop Manual's contents for **Open in new tab**.
+
+# Bug Fixes
+- Fixed an issue that would force another "Restart to update" prompt immediately following an update that was already done. Previously, it would download the update via patch first (the new update method), and then re-download the update as a full update file (the old update method).
+
 
 ## V0.5.9
 

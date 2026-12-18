@@ -125,9 +125,9 @@ pub async fn run(site: Site, web_dir: PathBuf, store: String) -> Outcome {
 /// PTS's vehicle page for a VIN (PTS's own address for opening a vehicle)
 const PTS_VEHICLE: &str = "https://www.fordtechservice.dealerconnection.com/transport?link=704&params={VIN}";
 
-/// Opens a vehicle in PTS once, unseen, so PTS's book pages have what its vehicle page sets up (as the Electron app
-/// did). Done a few seconds after the vehicle page has loaded and set its PTSSession cookie; the window only shows
-/// when PTS asks to sign in first. Its cookies come back as a sign-in's do.
+/// Opens a vehicle in PTS once, unseen, so PTS's book pages have what its vehicle page sets up. Done a few seconds
+/// after the vehicle page has loaded and set its PTSSession cookie; the window only shows when PTS asks to sign in
+/// first. Its cookies come back as a sign-in's do.
 pub async fn set_up_pts(vin: String, web_dir: PathBuf) -> Outcome {
     let args = vec![
         "--title".to_string(),

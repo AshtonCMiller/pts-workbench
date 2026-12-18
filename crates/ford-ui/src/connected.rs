@@ -1,4 +1,4 @@
-//! The Connected Vehicle tab (the Electron app's `manual/connected-vehicle/`): what the vehicle reports to Ford through
+//! The Connected Vehicle tab: what the vehicle reports to Ford through
 //! its modem (crate `ford`'s connected.rs), in three parts along the top:
 //!
 //!   Home       the latest status (odometer, fuel, oil life, 12V battery, tire pressures), the DTCs and alerts it's
@@ -721,7 +721,8 @@ pub fn view(cv: &ConnectedView) -> Element<'_, ConnectedMsg> {
     }
     let scrolled = scrollable(container(body).padding(16).width(Length::Fill))
         .height(Length::Fill)
-        .remember(format!("cv:{}:{}", cv.vin, cv.part.label()));
+        .remember(format!("cv:{}:{}", cv.vin, cv.part.label()))
+        .main();
     let mut page = column![container(bar).padding([10, 0]), scrolled];
     if cv.part == Part::Home && !cv.picked.is_empty() {
         page = page.push(pick_bar(cv));

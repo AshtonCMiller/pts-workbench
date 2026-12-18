@@ -1,16 +1,16 @@
 //! Xtime for PTS Workbench: asked directly with the profile's Xtime sign-in (its cookies), the way Xtime's own
-//! pages ask. Ported from the Electron app's `src/xtime/` (one file there, one module here):
+//! pages ask, one module per part:
 //!
-//! | here          | there          | what                                                          |
-//! |---------------|----------------|---------------------------------------------------------------|
-//! | [`employee`]  | `employee.js`  | your Xtime technician ID from your employee number            |
-//! | [`dashboard`] | `dashboard.js` | your ROs from Xtime's dashboard                               |
-//! | [`ro`]        | `ro.js`        | one RO for the Xtime View; marking lines done                 |
-//! | [`inspect`]   | `inspect.js`   | the RO's inspection form: Green / Yellow / Red, values, forms |
-//! | [`service`]   | `inspect.js`   | Add / Edit / Delete Service: the store's services, op codes   |
-//! | [`chat`]      | `chat.js`      | Dealership chat: conversations, messages, unread count        |
-//! | [`xml`]       | `xml.js`       | reading chat's messages (XMPP)                                |
-//! | [`xmpp`]      | `chat.js`      | chat's server: sending messages, marking them read            |
+//! | module        | what                                                          |
+//! |---------------|---------------------------------------------------------------|
+//! | [`employee`]  | your Xtime technician ID from your employee number            |
+//! | [`dashboard`] | your ROs from Xtime's dashboard                               |
+//! | [`ro`]        | one RO for the Xtime View; marking lines done                 |
+//! | [`inspect`]   | the RO's inspection form: Green / Yellow / Red, values, forms |
+//! | [`service`]   | Add / Edit / Delete Service: the store's services, op codes   |
+//! | [`chat`]      | Dealership chat: conversations, messages, unread count        |
+//! | [`xml`]       | reading chat's messages (XMPP)                                |
+//! | [`xmpp`]      | chat's server: sending messages, marking them read            |
 //!
 //! Each module has a pure part that reads Xtime's answer (tested without Xtime) and a method on [`Xtime`] that asks.
 //! Customer information isn't kept beyond what the app shows, and only on this computer.

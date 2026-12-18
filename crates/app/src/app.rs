@@ -309,6 +309,8 @@ pub struct App {
     pub phone: crate::phone::PhoneState,
     /// The picture shown big (from Xtime chat, or on an RO's line): its address, and it, read
     pub picture: Option<(String, iced::widget::image::Handle)>,
+    /// The welcome screen, while it's up (crate::welcome)
+    pub welcome: Option<crate::welcome::Welcome>,
 }
 
 /// The dashboard's and My ROs' messages (crates/xtime-ui) are the app's own
@@ -353,6 +355,9 @@ pub enum Level {
     Inner,
 }
 
+/// How far one press of ↑ / ↓ scrolls the main content (held down, the presses repeat and add up)
+const ARROW_STEP: f32 = 80.0;
+
 /// What the app tells Xtime and Ford it is (a desktop browser, as their pages expect)
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
@@ -361,7 +366,7 @@ fn cookie_file() -> std::path::PathBuf {
     crate::settings::app_dir().join("cookies.json")
 }
 
-/// Chat's settings (your dealer code and Xtime username: no customer data), as the Electron app kept them
+/// Chat's settings (your dealer code and Xtime username: no customer data)
 fn chat_config_file() -> std::path::PathBuf {
     crate::settings::app_dir().join("xtime-chat.json")
 }
@@ -660,6 +665,19 @@ pub enum Message {
     /// Tab / Shift+Tab: the next / previous field
     FocusNext,
     FocusPrevious,
+    /// ↑ / ↓: the main content (the Xtime View, a procedure, OASIS…) glides up or down (pixels, down positive)
+    ArrowScroll(f32),
+    /// The welcome screen: the software on this computer, read; Ford's newest, looked up
+    WelcomeInstalled(crate::software::Installed),
+    WelcomeChecked(crate::welcome::Check),
+    /// Continue to Workbench (or Enter / Esc): it lifts away; then it's gone
+    WelcomeContinue,
+    WelcomeGone,
+    /// Enter or Esc, with nothing else using them
+    WelcomeKey,
+    WelcomeShowOnStart(bool),
+    WelcomeSignIn,
+    WelcomeDownloads,
 }
 
 /// Settings form fields
@@ -674,28 +692,24 @@ impl App {
     pub fn new() -> (Self, Task<Message>) {
         let settings = Settings::load();
         let started_graphics = settings.graphics;
-        // your hours (brought over from the Electron app the first time; a forgotten clock-out ended)
+        // your hours (a forgotten clock-out ended)
         // sync (on unless turned off): "forgot to clock out" waits until your other computers are heard from
         let sync_on = !settings.sync_off && crate::syncing::derive_keys(&settings.store_id, &settings.employee_number).is_some();
         let opened = timecard::open(sync_on);
-        let notice = match (opened.imported, opened.auto_clocked_out) {
-            (Some(n), _) => Some(format!("Brought over your hours from the old app ({n} flagged lines)")),
-            (None, Some(at)) => Some(clocked_out_notice(at)),
-            _ => None,
-        };
+        let notice = opened.auto_clocked_out.map(clocked_out_notice);
         let screen = if settings.needs_setup() { Screen::Setup } else { Screen::Main };
         let outer = Transition::new((screen.clone(), Mode::Workbench, None));
         let http = Http::with_saved_cookies(USER_AGENT, &cookie_file())
             .or_else(|_| Http::new(USER_AGENT)) // saved sign-ins unreadable: start signed out
             .expect("the app's web requests");
         let xtime = Xtime::new(http.clone(), xtime::paths::DATA_HOST).expect("Xtime's address");
-        // (its requests are recorded in manual.log, as the Electron app's: addresses and cookie names, never values)
+        // (its requests are recorded in manual.log: addresses and cookie names, never values)
         let ford = ford::Ford::new(http.clone(), settings.dealer_code.clone())
             .expect("PTS's address")
             .with_log(crate::settings::app_dir().join("manual.log"))
             // the Workshop Manual's contents, kept a week (they're large, and the same for every RO of a vehicle)
             .with_cache(crate::settings::app_dir().join("manual-cache"));
-        // chat's settings, kept from before (the Electron app's file has the same name and fields)
+        // chat's settings, kept from before
         let chat_saved = load_chat_config();
         if let Some(c) = &chat_saved {
             xtime.set_chat_config(c.clone());
@@ -704,7 +718,7 @@ impl App {
             ::feedback::Client::new(http.clone()),
             ::feedback::reporter_id(&crate::settings::app_dir()),
         );
-        // the vehicles open last time (the Electron app's too), where they were left
+        // the vehicles open last time, where they were left
         let saved = crate::vehicles::load();
         let open: Vec<Workspace> = saved
             .list
@@ -801,11 +815,19 @@ impl App {
             channels: None,
             phone: crate::phone::PhoneState::default(),
             picture: None,
+            welcome: None,
         };
         // (straight onto the vehicle showing, no transition in)
         app.outer = Transition::new(app.outer_key());
         app.inner = Transition::new(app.inner_key());
         app.open_saved = crate::vehicles::snapshot(&app.open, app.selected.as_deref());
+        // the welcome screen, over everything (not over first setup; turned off with its checkbox)
+        let welcome = if app.screen == Screen::Main && !app.settings.welcome_off {
+            app.welcome = Some(crate::welcome::Welcome::new());
+            app.welcome_check()
+        } else {
+            Task::none()
+        };
         // what this version brings that hasn't been shown here (not over first setup)
         if app.screen == Screen::Main {
             if let Some(shown) = crate::whats_new::on_start() {
@@ -833,7 +855,7 @@ impl App {
         // your ROs, when there's a sign-in to ask with (and every minute, see subscription)
         let ros = Task::done(Message::LoadRos);
         let sync = app.sync_now();
-        (app, Task::batch([focus, count, replies, ros, Task::batch(reopened), sync]))
+        (app, Task::batch([focus, count, replies, ros, Task::batch(reopened), sync, welcome]))
     }
 
     /// The window tells the taskbar to pin the launcher (in the installed folder), not this program (which can be a
@@ -899,6 +921,41 @@ impl App {
             Phase::Entering(std::time::Instant::now())
         };
         self.overlay = Some((which, phase));
+    }
+
+    /// The welcome screen's look-ups: what's installed here (read off the main thread) and Ford's newest
+    fn welcome_check(&mut self) -> Task<Message> {
+        let Some(w) = &mut self.welcome else {
+            return Task::none();
+        };
+        w.latest = crate::welcome::Check::Checking;
+        let installed = Task::perform(
+            async { tokio::task::spawn_blocking(crate::software::installed).await.unwrap_or_default() },
+            Message::WelcomeInstalled,
+        );
+        let ford = self.ford.clone();
+        let latest = Task::perform(
+            async move {
+                match ford.latest_software().await {
+                    Ok(l) => crate::welcome::Check::Done(l),
+                    Err(ford::Error::NeedsLogin) => crate::welcome::Check::SignedOut,
+                    Err(e) => crate::welcome::Check::Failed(e.to_string()),
+                }
+            },
+            Message::WelcomeChecked,
+        );
+        Task::batch([installed, latest])
+    }
+
+    /// Lifts the welcome screen away (gone once it's up out of sight)
+    fn welcome_continue(&mut self) -> Task<Message> {
+        match &mut self.welcome {
+            Some(w) if w.lifting.is_none() => {
+                w.lifting = Some(std::time::Instant::now());
+                Task::perform(tokio::time::sleep(anim::LIFT), |_| Message::WelcomeGone)
+            }
+            _ => Task::none(),
+        }
     }
 
     /// Sends the card away (it's gone once its leaving is done)
@@ -2521,9 +2578,15 @@ impl App {
                     self.xtime.reset();
                     return Task::batch([Task::done(Message::LoadRos), Task::done(Message::RefreshView)]);
                 }
-                // signed in to PTS: the Service Manual tab showing tries again
+                // signed in to PTS: the Service Manual tab showing tries again (and the welcome screen looks again)
                 if site == Site::Ford && self.signed_in(Site::Ford) {
                     self.ford.reset();
+                    let recheck = matches!(&self.welcome, Some(w) if w.latest == crate::welcome::Check::SignedOut && w.lifting.is_none());
+                    if recheck {
+                        let again = self.welcome_check();
+                        let manual = self.load_manual();
+                        return Task::batch([again, manual]);
+                    }
                     for ws in &mut self.open {
                         if ws.oasis.error == Some(ford_ui::FordError::SignedOut) {
                             ws.oasis.error = None;
@@ -2846,6 +2909,34 @@ impl App {
             }
             Message::FocusNext => return iced::widget::focus_next(),
             Message::FocusPrevious => return iced::widget::focus_previous(),
+            // (not while a card is up over the page: it's the card that's being looked at)
+            Message::ArrowScroll(by) if self.overlay.is_none() && self.welcome.is_none() => {
+                return ui_kit::scroll::nudge_main(by).map(|()| Message::Ignore);
+            }
+            Message::ArrowScroll(_) => {}
+            Message::WelcomeInstalled(installed) => {
+                if let Some(w) = &mut self.welcome {
+                    w.installed = Some(installed);
+                }
+            }
+            Message::WelcomeChecked(check) => {
+                if let Some(w) = &mut self.welcome {
+                    w.latest = check;
+                }
+            }
+            Message::WelcomeContinue | Message::WelcomeKey => return self.welcome_continue(),
+            Message::WelcomeGone => self.welcome = None,
+            Message::WelcomeShowOnStart(on) => {
+                self.settings.welcome_off = !on;
+                self.draft.welcome_off = !on;
+                let _ = self.settings.save();
+            }
+            Message::WelcomeSignIn => return Task::done(Message::SignIn(Site::Ford)),
+            Message::WelcomeDownloads => {
+                if let Err(e) = ford_ui::open_external(ford::rotunda::PAGE) {
+                    self.notice = Some(format!("Couldn't open Ford's download page ({e})"));
+                }
+            }
         }
         Task::none()
     }
@@ -2896,7 +2987,7 @@ impl App {
         }
     }
 
-    /// A vehicle just opened: its OASIS is read in the background (as the Electron app's "loading ahead"), so it's
+    /// A vehicle just opened: its OASIS is read in the background, so it's
     /// there by the time its tab is opened. Only with a PTS sign-in (nothing asks to sign in from here).
     fn load_ahead(&mut self, ro: &str) -> Task<Message> {
         let env = self.ford_env();
@@ -2912,7 +3003,7 @@ impl App {
             ws.tsb.load(&env, false).map(move |m| Message::Tsb(r2.clone(), m)),
             // the manual's contents (kept on disk a week, so usually quick)
             ws.wsm.load(&env, false).map(move |m| Message::Wsm(r3.clone(), m)),
-            // SLTS opened, so Labor Times is ready (as the Electron app does)
+            // SLTS opened, so Labor Times is ready
             ws.labor.load(&env).map(move |m| Message::Labor(r4.clone(), m)),
         ])
     }
@@ -3887,13 +3978,18 @@ impl App {
         let _ = self.http.save_cookies(&cookie_file());
     }
 
-    /// Tab and Shift+Tab move between fields (iced doesn't on its own). Only keys no field used are seen here.
+    /// Tab and Shift+Tab move between fields (iced doesn't on its own); ↑ and ↓ scroll the main content. Only keys no
+    /// field used are seen here.
     /// Also: the clock's time moves on every half minute
     pub fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             keyboard::on_key_press(|key, modifiers| match key {
                 Key::Named(Named::Tab) if modifiers.shift() => Some(Message::FocusPrevious),
                 Key::Named(Named::Tab) => Some(Message::FocusNext),
+                Key::Named(Named::ArrowUp) if modifiers.is_empty() => Some(Message::ArrowScroll(-ARROW_STEP)),
+                Key::Named(Named::ArrowDown) if modifiers.is_empty() => Some(Message::ArrowScroll(ARROW_STEP)),
+                // (only the welcome screen listens for these)
+                Key::Named(Named::Enter | Named::Escape) => Some(Message::WelcomeKey),
                 _ => None,
             }),
             iced::time::every(std::time::Duration::from_secs(30)).map(|_| Message::Tick),

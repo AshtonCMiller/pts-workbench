@@ -1,4 +1,4 @@
-//! The lines of the vehicle showing, in the sidebar (the Electron app's `linesPanel`): each line that counts (approved,
+//! The lines of the vehicle showing, in the sidebar: each line that counts (approved,
 //! the concern, or done), what it pays, Flag / ✓ Flagged, and when it was flagged. Click the hours to change what the
 //! line really pays (after warranty, say: empty goes back to Xtime's), the date to move the flag to the day it was
 //! really flagged (an earlier pay period). "Lines" folds them away (remembered per RO, on this computer).

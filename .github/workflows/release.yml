@@ -8,11 +8,11 @@
 #
 # Each release has:
 #   pts-workbench.exe, pts-workbench-app.exe,   the program files, which the new app updates itself with
-#   pts-signin.exe, pdfium.dll, workbench.json  (workbench.json: each one's size and SHA-256; crates/app/src/updates.rs)
+#   pts-signin.exe, pdfium.dll, workbench.json  (workbench.json: each one's size and SHA-256; crates/launcher/src/update.rs)
 #   pts-vci32.exe                               Diagnostics' helper: 32-bit, to load Ford's 32-bit VCI driver
 #   PTS-Workbench-Setup-<version>.exe           the installer: per-user, no admin (installer/pts-workbench.nsi)
-#   app-bundle.asar, app-bundle.json,           for computers still on the Electron app: its usual update files, so
-#   latest.yml, beta.yml                        it moves itself over to the new app (handoff/, scripts/release-files.js)
+#   <file>.from-<sha>.patch                     delta patches from older versions (on the update server only;
+#                                               scripts/release-files.js)
 name: Build and release
 
 on:
@@ -246,8 +246,6 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.number }}
-          TAG: v${{ steps.version.outputs.number }}
-          REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
         run: |
           if [ "${{ steps.version.outputs.beta }}" = "true" ]; then
@@ -284,10 +282,9 @@ jobs:
           cd dist
           gh release upload "v${{ steps.version.outputs.number }}" --clobber \
             app/pts-workbench.exe app/pts-workbench-app.exe app/pts-signin.exe app/pdfium.dll app/pts-vci32.exe \
-            "PTS-Workbench-Setup-${{ steps.version.outputs.number }}.exe" \
-            app-bundle.asar app-bundle.json latest.yml beta.yml workbench.json
+            "PTS-Workbench-Setup-${{ steps.version.outputs.number }}.exe" workbench.json
 
-      # Where the app updates from (crates/app/src/updates.rs, sync-server/src/releases.js): the files into the R2
+      # Where the app updates from (crates/launcher/src/update.rs, sync-server/src/releases.js): the files into the R2
       # bucket, then the channel's workbench.json last, so the app only sees the release once every file is there.
       # Needs the same CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets as the sync server's deploy.
       - name: Put the release on prodealer.works

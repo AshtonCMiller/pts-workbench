@@ -1,4 +1,4 @@
-//! The Diagnostics tab (the Electron app's `manual/diagnostics/`): Ford's "Enhanced Search" for the vehicle. Type
+//! The Diagnostics tab: Ford's "Enhanced Search" for the vehicle. Type
 //! DTCs (P0420, U3000:49) and/or words (no crank, liftgate); the results come back grouped like Ford's Diagnostics
 //! tab, each group a tab with its count (the highlight slides between them). A pinpoint test opens right at the test
 //! in the Workshop Manual tab; a procedure there too; a bulletin in the TSBs tab; a wiring page in the Wiring tab;
@@ -497,7 +497,8 @@ pub fn view(d: &DiagView) -> Element<'_, DiagMsg> {
         container(bar).padding([14, 16]).width(Length::Fill).style(style::panel),
         scrollable(container(body.max_width(1000)).padding(16).width(Length::Fill))
             .height(Length::Fill)
-            .remember(format!("diag:{}", d.vin)),
+            .remember(format!("diag:{}", d.vin))
+            .main(),
     ]
     .height(Length::Fill)
     .into()

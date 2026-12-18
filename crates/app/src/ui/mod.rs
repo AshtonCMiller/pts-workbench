@@ -10,6 +10,7 @@
 //!   feedback.rs   Feedback: send a bug or an idea, your reports, everyone's (the admin)
 //!   print_window.rs  the app's Print window: a preview of every page, the printer, copies
 //!   profiles.rs   the profile switcher (top right), a new profile's kind, Settings' Profile part
+//!   welcome.rs    the welcome screen, over everything as the app opens
 //!
 //! The colours, styles, animations and pills are in crates/ui-kit (`ui::style`, `ui::anim` and `ui::pill` here); the
 //! Xtime View, its inspection form, the Add / Edit Service window, the dashboard and My ROs in crates/xtime-ui; the
@@ -28,6 +29,7 @@ mod profiles;
 mod settings;
 mod sidebar;
 mod topbar;
+mod welcome;
 mod whats_new;
 mod workbench;
 
@@ -113,7 +115,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
     };
     // (always the same layers, the page always the first: iced keeps what each widget remembers, such as how far each
     // page is scrolled, only while it stays in the same place among them, so nothing popping up moves the page)
-    iced::widget::stack![page, toast, menu, over].into()
+    // the welcome screen, over all of it as the app opens (lifting away to show it)
+    let welcome = welcome::view(app).unwrap_or_else(nothing);
+    iced::widget::stack![page, toast, menu, over, welcome].into()
 }
 
 /// A picture from Xtime (sent in chat, or on an RO's line), as big as the window lets it be (click outside it, or

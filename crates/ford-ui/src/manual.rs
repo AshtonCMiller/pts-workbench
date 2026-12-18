@@ -1,7 +1,8 @@
-//! The Workshop Manual tab (the Electron app's `manual/viewer/`): Ford's contents on the left (folders and
+//! The Workshop Manual tab: Ford's contents on the left (folders and
 //! procedures, "Only this vehicle", a search box; it slides away with Contents), the procedures opened as tabs across
 //! the top, and the one picked drawn in the app's style ([`crate::document`]). Clicking a procedure in the contents
-//! shows it in the tab showing; a link inside a procedure opens it in a tab of its own. Click a picture to see it
+//! shows it in the tab showing (right-click it for "Open in new tab"); a link inside a procedure opens it in a tab of
+//! its own. Click a picture to see it
 //! bigger. A procedure's pinpoint tests open over it, one step at a time ([`crate::pinpoint`]); opening one and each
 //! answer are recorded to Vehicle History, as Ford's own manual does.
 //!
@@ -19,7 +20,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Color, Element, Length, Task, Theme};
 use ui_kit::scroll::{self, scrollable};
-use ui_kit::{anim, pill, style};
+use ui_kit::{anim, context, pill, style};
 
 use crate::document::{self, DocMsg, Pic};
 use crate::pinpoint::{self, Rec, TestMsg, TestState};
@@ -956,23 +957,22 @@ fn tree_rows<'a>(m: &'a ManualView, nodes: &'a [TocNode], depth: u16, parent: &s
                     Space::with_width(14).into()
                 };
                 let on = active == Some(link.key().as_str());
-                out.push(
-                    button(
-                        row![indent, mark, text(n.title.as_str()).size(13).style(muted_if(n.na))]
-                            .spacing(4)
-                            .align_y(Alignment::Center),
-                    )
-                    .width(Length::Fill)
-                    .padding([4, 6])
-                    .style(style::list_item(on))
-                    .on_press(ManualMsg::Open {
-                        link: link.clone(),
-                        title: n.title.clone(),
-                        section: parent.rsplit(" / ").next().unwrap_or("").to_string(),
-                        new_tab: false,
-                    })
-                    .into(),
-                );
+                let open_it = |new_tab: bool| ManualMsg::Open {
+                    link: link.clone(),
+                    title: n.title.clone(),
+                    section: parent.rsplit(" / ").next().unwrap_or("").to_string(),
+                    new_tab,
+                };
+                let row_button = button(
+                    row![indent, mark, text(n.title.as_str()).size(13).style(muted_if(n.na))]
+                        .spacing(4)
+                        .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([4, 6])
+                .style(style::list_item(on))
+                .on_press(open_it(false));
+                out.push(with_open_menu(row_button, open_it(true)));
                 if parts && open {
                     tree_rows(m, &n.children, depth + 1, &path, out);
                 }
@@ -1040,21 +1040,37 @@ fn search_rows<'a>(m: &'a ManualView, out: &mut Vec<Element<'a, ManualMsg>>) {
             .rev()
             .collect::<Vec<_>>()
             .join(" › ");
-        out.push(
-            button(
-                column![
-                    text(n.title.as_str()).size(13).style(muted_if(n.na)),
-                    text(short_path).size(11).style(style::muted)
-                ]
-                .spacing(1),
-            )
-            .width(Length::Fill)
-            .padding([5, 8])
-            .style(style::list_item(false))
-            .on_press(msg)
-            .into(),
-        );
+        let hit = button(
+            column![
+                text(n.title.as_str()).size(13).style(muted_if(n.na)),
+                text(short_path).size(11).style(style::muted)
+            ]
+            .spacing(1),
+        )
+        .width(Length::Fill)
+        .padding([5, 8])
+        .style(style::list_item(false));
+        // (a procedure: right-click for "Open in new tab")
+        let in_new_tab = match &msg {
+            ManualMsg::Open { link, title, section, .. } => Some(ManualMsg::Open {
+                link: link.clone(),
+                title: title.clone(),
+                section: section.clone(),
+                new_tab: true,
+            }),
+            _ => None,
+        };
+        let hit = hit.on_press(msg);
+        out.push(match in_new_tab {
+            Some(m) => with_open_menu(hit, m),
+            None => hit.into(),
+        });
     }
+}
+
+/// A procedure in the contents, with its right-click menu: "Open in new tab"
+fn with_open_menu<'a>(row: impl Into<Element<'a, ManualMsg>>, in_new_tab: ManualMsg) -> Element<'a, ManualMsg> {
+    context::context_menu(row, context::card(column![context::item("Open in new tab", in_new_tab)])).into()
 }
 
 fn contents<'a>(m: &'a ManualView) -> Element<'a, ManualMsg> {
@@ -1195,7 +1211,8 @@ fn procedure<'a>(m: &'a ManualView) -> Element<'a, ManualMsg> {
             )
             .id(scroll_id())
             .on_scroll(move |v| ManualMsg::Scrolled(k.clone(), v.absolute_offset().y))
-            .height(Length::Fill);
+            .height(Length::Fill)
+            .main();
             // a pinpoint test, over the procedure (still drawn while it slides away)
             let test: Option<&Pinpoint> = d
                 .test

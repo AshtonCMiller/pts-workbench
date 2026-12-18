@@ -1,4 +1,4 @@
-//! The TSBs tab (the Electron app's `manual/tsb/`): Ford's TSBs, GSBs, SSMs (and ISBs) for the vehicle's VIN, newest
+//! The TSBs tab: Ford's TSBs, GSBs, SSMs (and ISBs) for the vehicle's VIN, newest
 //! first, with a filter box, Ford's categories, and All / TSBs / GSBs / SSMs with how many of each. Clicking one opens
 //! it, sliding in over the list (which stays where it was), drawn in the app's style ([`crate::article`]).
 
@@ -270,7 +270,8 @@ pub fn view(t: &TsbView) -> Element<'_, TsbMsg> {
         container(top).padding([16, 16]).width(Length::Fill),
         scrollable(container(items).padding([0, 16]).width(Length::Fill))
             .height(Length::Fill)
-            .remember(format!("tsb:{}", t.vin)),
+            .remember(format!("tsb:{}", t.vin))
+            .main(),
     ]
     .height(Length::Fill);
 
@@ -279,7 +280,8 @@ pub fn view(t: &TsbView) -> Element<'_, TsbMsg> {
         Some(a) => container(
             scrollable(container(article::view(a).map(TsbMsg::Article)).padding(16).width(Length::Fill))
                 .height(Length::Fill)
-                .remember(format!("tsb-article:{}:{}", t.vin, a.url)),
+                .remember(format!("tsb-article:{}:{}", t.vin, a.url))
+                .main(),
         )
         .width(Length::Fill)
         .height(Length::Fill)

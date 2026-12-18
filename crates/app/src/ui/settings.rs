@@ -194,9 +194,17 @@ fn appearance(app: &App) -> Element<'_, Message> {
                 .font(style::BOLD),
         );
     }
+    let welcome = checkbox("Show the welcome screen when Workbench opens", !app.settings.welcome_off)
+        .text_size(13)
+        .on_toggle(Message::WelcomeShowOnStart);
     column![
         section("Theme", None, theme_part),
         section("Graphics", Some("How the window is drawn."), graphics_part),
+        section(
+            "Welcome screen",
+            Some("Greets you, shows today at a glance, and checks IDS, FDRS and VCI Software for updates."),
+            welcome
+        ),
     ]
     .spacing(22)
     .into()
@@ -548,7 +556,8 @@ pub fn card(app: &App) -> Element<'_, Message> {
         left: 0.0,
     }))
     .height(Length::Fill)
-    .remember(format!("settings:{tab:?}"));
+    .remember(format!("settings:{tab:?}"))
+    .main();
     // (Profiles has fields kept with Save; the other tabs keep what's picked straight away)
     let foot: Element<'_, Message> = if tab == SettingsTab::Profiles {
         row![

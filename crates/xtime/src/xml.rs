@@ -1,4 +1,4 @@
-//! A small XML reader for Xtime's chat messages (XMPP stanzas): the Electron app's `xml.js`. [`parse`] gives the top
+//! A small XML reader for Xtime's chat messages (XMPP stanzas). [`parse`] gives the top
 //! element; each element has its local name (prefixes dropped: "stream:features" → "features"), attributes, child
 //! elements and text. Enough for chat, which only looks at local names.
 

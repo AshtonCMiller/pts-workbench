@@ -1,4 +1,4 @@
-//! The OASIS tab (the Electron app's `manual/oasis/`): Ford's OASIS for the vehicle's VIN, redrawn in the app's look.
+//! The OASIS tab: Ford's OASIS for the vehicle's VIN, redrawn in the app's look.
 //!
 //!   the top     the vehicle, its VIN (click to copy), when OASIS made it, and what to look at further down
 //!               (open field service actions, warning messages)
@@ -197,6 +197,7 @@ pub fn view<'a>(o: &'a OasisView, cv: &'a ConnectedView, today: NaiveDate) -> El
     scrollable(container(page(o, cv, today)).padding(16).width(Length::Fill))
         .height(Length::Fill)
         .remember(format!("oasis:{}", o.vin))
+        .main()
         .into()
 }
 

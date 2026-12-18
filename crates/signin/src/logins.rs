@@ -1,5 +1,5 @@
-//! Saved logins (as the Electron app's logins.js; also used by crates/webpane, the pages inside the app's window): the username and password typed on a sign-in page, kept once the
-//! sign-in worked, and filled in on that site's sign-in page the next time.
+//! Saved logins (also used by crates/webpane, the pages inside the app's window): the username and password typed on a
+//! sign-in page, kept once the sign-in worked, and filled in on that site's sign-in page the next time.
 //!
 //! Kept by the computer's own keyring (Windows Credential Manager; the Secret Service on Linux), one entry per site
 //! (by the sign-in page's host) and per profile of the app's (`PTS_PROFILE`: each person's own), never in a file of the app's and never written to its logs. Filled in only on a page

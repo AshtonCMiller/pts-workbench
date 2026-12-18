@@ -1,4 +1,4 @@
-//! Xtime View: the app's own page for an RO in Xtime (the Electron app's xtime-view/ro-view.js). The header (stage,
+//! Xtime View: the app's own page for an RO in Xtime. The header (stage,
 //! waiter / express…), Service Details, Vehicle Info, then the lines: customer concerns with the recommendations added
 //! under them, the other recommendations, and the inspection lines (hidden until asked for). Each line shows its
 //! approval, labor type, hours and price, and a Done box that changes it in Xtime; click a line for its concern, cause,

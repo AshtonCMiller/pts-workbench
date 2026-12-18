@@ -1,5 +1,5 @@
 //! Ford PTS for PTS Workbench: asked directly with the profile's Ford sign-in (its cookies), the way Ford's own pages
-//! ask. Ported from the Electron app's `src/manual.js` and its tabs' pages, one module per part:
+//! ask, one module per part:
 //!
 //! | module        | what                                                                        |
 //! |---------------|-----------------------------------------------------------------------------|
@@ -11,6 +11,7 @@
 //! | [`fsa`]       | an FSA's page from OASIS: its documents (PDFs); the document server's sign-on |
 //! | [`doc`]       | Ford's documents read into a plain document the app draws in its own style  |
 //! | [`connected`] | Connected Vehicle: status, health history, OTA updates, subscriptions       |
+//! | [`rotunda`]   | the newest IDS, FDRS and VCI Software on PTS's download page                |
 //! | (to come)     | the Workshop Manual and PC/ED, wiring, TSBs, Connected Vehicle, SLTS, Diagnostics |
 //!
 //! Each module has a pure part that reads Ford's answer (tested without Ford) and a method on [`Ford`] that asks.
@@ -25,6 +26,7 @@ pub mod html;
 pub mod labor;
 pub mod manual;
 pub mod oasis;
+pub mod rotunda;
 pub mod specs;
 pub mod tsb;
 pub mod vehicle;
@@ -103,7 +105,7 @@ pub fn looks_like_sign_in(page: &str) -> bool {
     while let Some(at) = rest.find("<form") {
         let tag = &rest[at..rest[at..].find('>').map(|e| at + e).unwrap_or(rest.len())];
         if ["login", "signin", "sso", "adfs"].iter().any(|w| tag.contains(w)) {
-            // (as the Electron app: PTS's own pages have forms of their own and these in them)
+            //
             return !(l.contains("var params") || l.contains("contentdiv") || l.contains("tree"));
         }
         rest = &rest[at + 5..];
@@ -283,6 +285,17 @@ impl Ford {
     pub(crate) async fn fetch(&self, req: Request) -> Result<Response> {
         let req = browser_headers(req);
         let mut retried = false;
+        // Ford's document server (the manual's contents and procedures, wiring…) wants its own sign-on cookies: got
+        // first when they're missing, and fresh once when it says no
+        let content = req
+            .url
+            .host_str()
+            .is_some_and(|h| h.to_ascii_lowercase().ends_with("fordservicecontent.com"));
+        let mut signed_on_again = false;
+        if content {
+            // (boxed: signing on reads PTS's home page through here)
+            Box::pin(self.content_sign_on(false)).await;
+        }
         loop {
             // which cookies go with it: names only, Ford's sign-in leftovers counted
             let sent = self.http.cookie_sizes(&req.url);
@@ -324,6 +337,13 @@ impl Ford {
                     short(&error_page_says(&res.body), 240)
                 ));
                 return Err(Error::Format("Ford's website turned the app's request away (Access Denied)".into()));
+            }
+            if content && matches!(res.status.as_u16(), 401 | 403) && !signed_on_again {
+                signed_on_again = true;
+                self.log("   the document server said no: signing on to it again");
+                if Box::pin(self.content_sign_on(true)).await {
+                    continue;
+                }
             }
             if matches!(res.status.as_u16(), 401 | 403) || !ford_host(&host) {
                 if res.status.as_u16() == 403 {

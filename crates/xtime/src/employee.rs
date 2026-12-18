@@ -1,4 +1,4 @@
-//! Your Xtime technician ID from your employee number (the Electron app's `employee.js`).
+//! Your Xtime technician ID from your employee number.
 //! Only that person's ID and name are taken from the store's staff list; nobody's email or phone number is kept.
 
 use serde::Serialize;

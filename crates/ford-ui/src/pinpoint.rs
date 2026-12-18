@@ -1,4 +1,4 @@
-//! Pinpoint tests in the Workshop Manual (the Electron app's `manual/viewer/pinpoints.js`): Ford's single-step view.
+//! Pinpoint tests in the Workshop Manual: Ford's single-step view.
 //! A test slides in over its procedure, one step at a time: what to check, the question, and its answers as big
 //! buttons; an answer goes on to its step (or, when it depends on the vehicle, offers the steps to pick from), or
 //! ends the test with what to do. Back goes to the step before, Start over to the first; "Show all steps" lists
@@ -429,7 +429,8 @@ pub fn view<'a>(p: &'a Pinpoint, st: &'a TestState, all_steps: bool, pics: &'a H
         scrollable(container(body.max_width(1000)).padding(20).width(Length::Fill))
             .id(scroll_id())
             .on_scroll(|v| TestMsg::Scrolled(v.absolute_offset().y))
-            .height(Length::Fill),
+            .height(Length::Fill)
+            .main(),
     ]
     .height(Length::Fill)
     .into()

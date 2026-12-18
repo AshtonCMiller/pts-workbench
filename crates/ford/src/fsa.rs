@@ -1,7 +1,7 @@
 //! A field service action's page (opened from OASIS) and its documents: Ford's FSA page lists them (the dealer
 //! bulletin, technical instructions, owner letters…), each a PDF on Ford's document server (fordservicecontent.com),
 //! which wants its own sign-on cookies ([`Ford::content_sign_on`]).
-//! (The Electron app's `workbench/web-views.js`: its Ford PDFs and content sign-on.)
+//!
 
 use std::time::{Duration, Instant};
 

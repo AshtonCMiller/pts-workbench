@@ -1,6 +1,6 @@
 //! TSBs / GSBs / SSMs (and ISBs) for a VIN: Ford's TSB_SSM "DisplayArticles" page (as PTS shows it), read into a
 //! list with Ford's categories; and one article (or an FSA's document) fetched from Ford, ready to be read as a
-//! document ([`crate::doc`]), or a PDF. (The Electron app's `manual.js` TSB part and `manual/tsb/list.js`.)
+//! document ([`crate::doc`]), or a PDF.
 
 use crate::doc::{self, Block, query_value, resolve};
 use crate::html::{Doc, El, clean};
