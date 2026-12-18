@@ -3,7 +3,7 @@
 //!
 //!   topbar.rs     Xtime / Workbench / Diagnostics, Chat, Settings (My ROs' button is beside it: sidebar.rs)
 //!   bottombar.rs  the shift clock, Xtime's state and the latest message, Feedback
-//!   sidebar.rs    open vehicles and your ROs
+//!   sidebar.rs    your ROs by where they are (the one open showing its lines)
 //!   notes.rs      Notifications: the list, and the pop-up for a new one
 //!   workbench.rs  one vehicle: its tabs and the Service Manual's tabs
 //!   settings.rs   first setup and Settings

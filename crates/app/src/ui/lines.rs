@@ -71,7 +71,7 @@ fn editor<'a>(e: &'a LineEdit, placeholder: &'a str, width: f32) -> Element<'a, 
             .size(13)
             .padding([3, 6])
             .width(width),
-        button(text("✓").size(13))
+        button(style::symbol("✓").size(13))
             .padding([3, 7])
             .style(button::primary)
             .on_press(Message::SaveLine),
@@ -105,16 +105,17 @@ fn line_row<'a>(app: &'a App, ro: &'a str, l: LineRow) -> Element<'a, Message> {
     };
     let asking = app.unflag_ask.as_ref().is_some_and(|(r, k)| r == ro && k == &l.key);
     let flag: Element<'a, Message> = match &l.flag {
-        Some(f) => button(
-            text(if asking {
-                "Un-flag?"
-            } else if f.confirmed {
-                "✓ Confirmed"
-            } else {
-                "✓ Flagged"
-            })
-            .size(13),
-        )
+        Some(f) => button(if asking {
+            Element::from(text("Un-flag?").size(13))
+        } else {
+            row![
+                style::symbol("✓").size(13),
+                text(if f.confirmed { "Confirmed" } else { "Flagged" }).size(13)
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+        })
         .padding([3, 8])
         .style(if asking { button::danger } else { button::success })
         .on_press(Message::SidebarFlag(ro.to_string(), l.key.clone(), false))
@@ -154,11 +155,18 @@ fn line_row<'a>(app: &'a App, ro: &'a str, l: LineRow) -> Element<'a, Message> {
     if let Some(f) = &l.flag {
         let date: Element<'a, Message> = match editing(app, ro, &l.key, LineField::Date) {
             Some(e) => editor(e, "MM/DD/YYYY", 96.0),
-            None => button(text(format!("Flagged {} ✎", short_date(f.flagged_at))).size(12))
-                .padding([2, 6])
-                .style(button::text)
-                .on_press(Message::EditLine(ro.to_string(), l.key.clone(), LineField::Date))
-                .into(),
+            None => button(
+                row![
+                    text(format!("Flagged {}", short_date(f.flagged_at))).size(12),
+                    style::symbol("✎").size(12)
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center),
+            )
+            .padding([2, 6])
+            .style(button::text)
+            .on_press(Message::EditLine(ro.to_string(), l.key.clone(), LineField::Date))
+            .into(),
         };
         c = c.push(actions);
         actions = row![horizontal_space(), date].align_y(Alignment::Center);
@@ -172,21 +180,19 @@ pub fn panel<'a>(app: &'a App, ro: &'a str, summary: Option<RoSummary>) -> Eleme
     let folded = app.folded_lines.contains(ro);
     let counted = summary.filter(|s| !s.lines.is_empty());
     let label = match &counted {
-        Some(s) => format!(
-            "{} Lines · {}/{} flagged · pays {}",
-            if folded { "▸" } else { "▾" },
-            s.flagged_count,
-            s.lines.len(),
-            fmt_h(s.total)
-        ),
-        None => format!("{} Lines", if folded { "▸" } else { "▾" }),
+        Some(s) => format!("Lines · {}/{} flagged · pays {}", s.flagged_count, s.lines.len(), fmt_h(s.total)),
+        None => "Lines".to_string(),
     };
     let mut c = Column::new().spacing(5).push(
-        button(text(label).size(12))
-            .width(Length::Fill)
-            .padding([4, 8])
-            .style(button::text)
-            .on_press(Message::ToggleLines(ro.to_string())),
+        button(
+            row![style::symbol(if folded { "▸" } else { "▾" }).size(12), text(label).size(12)]
+                .spacing(5)
+                .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([4, 8])
+        .style(button::text)
+        .on_press(Message::ToggleLines(ro.to_string())),
     );
     if folded {
         return c.into();

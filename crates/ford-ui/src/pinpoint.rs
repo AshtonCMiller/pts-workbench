@@ -258,7 +258,11 @@ fn step_card<'a>(p: &'a Pinpoint, s: &'a Step, st: &'a TestState, current: bool,
         c = c.push(
             container(
                 row![
-                    text("✓ The test ends here: do what the answer says.").size(14).color(GREEN),
+                    row![
+                        style::symbol("✓").size(14).color(GREEN),
+                        text("The test ends here: do what the answer says.").size(14).color(GREEN)
+                    ]
+                    .spacing(5),
                     horizontal_space(),
                     button(text("Start over").size(13))
                         .padding([5, 12])
@@ -313,17 +317,24 @@ fn bar<'a>(p: &'a Pinpoint, s: &'a Step, st: &'a TestState) -> Element<'a, TestM
     if n < total {
         progress = progress.push(bar_part(total - n, false));
     }
-    let (said, color) = match &st.rec {
-        Rec::Idle if p.legacy => ("Ford records only the start of this kind of test, not each step".to_string(), None),
-        Rec::Idle => ("Answers are recorded to Vehicle History".to_string(), None),
-        Rec::Busy => ("Recording…".to_string(), None),
-        Rec::Done(t) => (format!("✓ {t}"), Some(GREEN)),
-        Rec::Failed(t) => (format!("⚠ {t}"), Some(RED)),
+    let (mark, said, color) = match &st.rec {
+        Rec::Idle if p.legacy => (
+            "",
+            "Ford records only the start of this kind of test, not each step".to_string(),
+            None,
+        ),
+        Rec::Idle => ("", "Answers are recorded to Vehicle History".to_string(), None),
+        Rec::Busy => ("", "Recording…".to_string(), None),
+        Rec::Done(t) => ("✓", t.clone(), Some(GREEN)),
+        Rec::Failed(t) => ("⚠", t.clone(), Some(RED)),
     };
-    let said = text(said).size(12);
-    let said = match color {
-        Some(c) => said.color(c),
-        None => said.style(style::muted),
+    let words = text(said).size(12);
+    let said: Element<'_, TestMsg> = match color {
+        Some(c) => row![style::symbol(mark).size(12).color(c), words.color(c)]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into(),
+        None => words.style(style::muted).into(),
     };
     column![
         row![

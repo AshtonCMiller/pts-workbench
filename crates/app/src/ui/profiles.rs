@@ -58,7 +58,7 @@ pub fn menu(app: &App) -> Element<'_, Message> {
             right = right.push(text("PIN").size(10).style(style::muted));
         }
         if here {
-            right = right.push(text("✓").font(style::BOLD));
+            right = right.push(style::symbol("✓"));
         }
         list = list.push(
             button(

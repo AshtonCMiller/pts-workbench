@@ -1,13 +1,17 @@
-//! The sidebar: the vehicles you have open, then your ROs (crates/xtime-ui's My ROs; click one to open it).
+//! The sidebar: your ROs, grouped by where they are (Unassigned in Dispatch, folded away until opened; then
+//! Inspection, Approval, Repair, Review, Done). An RO open in the Workbench has its × to close it, and the one you're
+//! on shows its lines under it, right where it is in its group. ROs added by hand (not on your list) go in their
+//! group too, marked "Not on your list".
 
 use iced::widget::{Row, Space, button, column, container, horizontal_space, row, text, text_input};
 // scrolling that glides (crates/ui-kit)
 use iced::{Alignment, Element, Length};
 use ui_kit::scroll::scrollable;
+use xtime::dashboard::AssignedRo;
+use xtime_ui::my_ros::{STAGES, SpiffBadge, separator, stage, status_tags, vehicle_name};
 
 use super::style;
 use crate::app::{AddRo, App, Message, add_ro_id};
-use crate::workspace::Workspace;
 use ui_kit::pill;
 
 /// How wide My ROs is
@@ -19,36 +23,33 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .padding([2, 8])
         .style(style::ghost)
         .on_press(Message::AddRo(app.add_ro.is_none()));
-    let mut list =
-        column![row![head(format!("OPEN VEHICLES  {}", app.open.len())), horizontal_space(), add].align_y(Alignment::Center)].spacing(4);
+
+    // your ROs, and any open that aren't (added by hand): each once, yours as your list has them
+    let mut ros: Vec<(&AssignedRo, bool)> = app.my_ros.iter().map(|r| (r, true)).collect();
+    for ws in &app.open {
+        if !app.my_ros.iter().any(|r| r.ro == ws.ro.ro) {
+            ros.push((&ws.ro, false));
+        }
+    }
+
+    let mut list = column![row![head(format!("MY ROS  {}", ros.len())), horizontal_space(), add].align_y(Alignment::Center)].spacing(4);
     if let Some(a) = &app.add_ro {
         list = list.push(add_form(a));
     }
-    if app.open.is_empty() && app.add_ro.is_none() {
-        list = list.push(text("Pick one of your ROs below to open it.").size(13).style(style::muted));
-    }
-    for ws in &app.open {
-        list = list.push(open_item(app, ws));
-    }
-    list = list
-        .push(Space::with_height(12))
-        .push(head(format!("MY ROS  {}", app.my_ros.len())));
-    // grouped by where they are: Inspection, Approval, Repair, Review, Done (crates/xtime-ui)
-    let spiffs = app.spiff_badges();
-    list = list.push(xtime_ui::my_ros::list(&app.my_ros, app.selected.as_deref(), &spiffs).map(Message::from));
+
     // ROs in Dispatch nobody has yet (folded away until opened): Accept makes one yours (it goes to Inspection)
     if !app.dispatch.is_empty() {
         let open = app.show_dispatch;
-        list = list.push(Space::with_height(12)).push(
+        list = list.push(
             button(
                 row![
-                    text(if open { "▾" } else { "▸" }).size(11).style(style::muted),
-                    head(format!("UNASSIGNED IN DISPATCH  {}", app.dispatch.len())),
+                    style::symbol(if open { "▾" } else { "▸" }).size(11).style(style::muted),
+                    head(format!("UNASSIGNED  {}", app.dispatch.len())),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
             )
-            .padding([2, 0])
+            .padding([6, 2])
             .style(button::text)
             .on_press(Message::ToggleDispatch),
         );
@@ -58,10 +59,82 @@ pub fn view(app: &App) -> Element<'_, Message> {
             }
         }
     }
+
+    // then by where they are: Inspection, Approval, Repair, Review, Done (empty groups left out)
+    let spiffs = app.spiff_badges();
+    for (i, name) in STAGES.iter().enumerate() {
+        let group: Vec<&(&AssignedRo, bool)> = ros.iter().filter(|(r, _)| stage(r.mode) == i).collect();
+        if group.is_empty() {
+            continue;
+        }
+        list = list.push(separator(name, group.len()));
+        for (r, on_list) in group {
+            list = list.push(ro_item(app, r, *on_list, spiffs.get(&r.ro)));
+        }
+    }
+    if ros.is_empty() && app.add_ro.is_none() {
+        list = list.push(
+            text(if app.ros_loaded_at.is_some() {
+                "No ROs assigned to you right now."
+            } else {
+                "Your ROs show here once Xtime's signed in."
+            })
+            .size(13)
+            .style(style::muted),
+        );
+    }
+    list = list.push(Space::with_height(8));
     container(scrollable(list.padding(10)).height(Length::Fill).remember("sidebar"))
         .width(WIDTH)
         .height(Length::Fill)
         .style(style::panel)
+        .into()
+}
+
+/// One of your ROs: where it is, its parts, what it's waiting on, its spiff. Open in the Workbench: its × to close
+/// it; the one you're on: its lines under it (to flag, change their hours…).
+fn ro_item<'a>(app: &'a App, r: &'a AssignedRo, on_list: bool, spiff: Option<&SpiffBadge>) -> Element<'a, Message> {
+    let open = app.open.iter().any(|w| w.ro.ro == r.ro);
+    let selected = open && app.selected.as_deref() == Some(r.ro.as_str());
+    let mut tags = Row::new().spacing(4);
+    for (label, color) in status_tags(r) {
+        tags = tags.push(pill(label, color));
+    }
+    match spiff {
+        Some(SpiffBadge::Spiffed) => tags = tags.push(pill("Spiffed", [0x15, 0x80, 0x3d])),
+        Some(SpiffBadge::Available(total)) => tags = tags.push(pill(format!("Spiff ${total:.2}"), [0x0e, 0x74, 0x90])),
+        None => {}
+    }
+    if !on_list && app.ros_loaded_at.is_some() {
+        tags = tags.push(pill("Not on your list", [0x5d, 0x66, 0x70]));
+    }
+    let mut title = row![text(format!("RO {}", r.ro)).font(style::BOLD)].spacing(8);
+    if !r.tag.is_empty() {
+        title = title.push(text(format!("Tag {}", r.tag)).style(style::muted));
+    }
+    let card = button(column![title, text(vehicle_name(r)).size(13), tags.wrap()].spacing(4))
+        .width(Length::Fill)
+        .padding(8)
+        .style(style::list_item(selected))
+        .on_press(Message::OpenRo(r.ro.clone()));
+    let item: Element<'a, Message> = if open {
+        row![
+            card,
+            button(text("×"))
+                .padding([2, 8])
+                .style(button::text)
+                .on_press(Message::CloseRo(r.ro.clone())),
+        ]
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        card.into()
+    };
+    if !selected {
+        return item;
+    }
+    column![item, super::lines::panel(app, &r.ro, app.hours.ro_summary(&r.ro))]
+        .spacing(4)
         .into()
 }
 
@@ -199,44 +272,6 @@ fn add_form(a: &AddRo) -> Element<'_, Message> {
         .spacing(6),
     );
     container(c).padding(10).width(Length::Fill).style(style::card).into()
-}
-
-fn open_item<'a>(app: &'a App, ws: &'a Workspace) -> Element<'a, Message> {
-    let selected = app.selected.as_deref() == Some(ws.ro.ro.as_str());
-    // where it is (Dispatch, In Inspection, Pending Approval…), its parts, what it's waiting on
-    let mut tags = Row::new().spacing(4);
-    for (label, color) in xtime_ui::my_ros::status_tags(&ws.ro) {
-        tags = tags.push(pill(label, color));
-    }
-    if app.ros_loaded_at.is_some() && !app.my_ros.iter().any(|r| r.ro == ws.ro.ro) {
-        tags = tags.push(pill("Not on your list", [0x5d, 0x66, 0x70]));
-    }
-    let item = row![
-        button(
-            column![
-                text(format!("RO {}", ws.ro.ro)).font(style::BOLD),
-                text(ws.vehicle()).size(13),
-                tags.wrap()
-            ]
-            .spacing(3)
-        )
-        .width(Length::Fill)
-        .padding(8)
-        .style(style::list_item(selected))
-        .on_press(Message::OpenRo(ws.ro.ro.clone())),
-        button(text("×"))
-            .padding([2, 8])
-            .style(button::text)
-            .on_press(Message::CloseRo(ws.ro.ro.clone())),
-    ]
-    .align_y(Alignment::Center);
-    if !selected {
-        return item.into();
-    }
-    // the vehicle you're on: its lines under it (to flag, change their hours…)
-    column![item, super::lines::panel(app, &ws.ro.ro, app.hours.ro_summary(&ws.ro.ro))]
-        .spacing(4)
-        .into()
 }
 
 #[cfg(test)]

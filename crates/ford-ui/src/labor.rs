@@ -920,7 +920,13 @@ fn code_button<'a>(code: &'a str, size: f32) -> Element<'a, LaborMsg> {
 }
 
 fn small<'a>(label: &'a str, msg: Option<LaborMsg>) -> Element<'a, LaborMsg> {
-    button(text(label).size(12))
+    // (a symbol, ✕, in the symbol font)
+    let words = if label.chars().all(|c| c.is_ascii() || c == '…') {
+        text(label)
+    } else {
+        style::symbol(label)
+    };
+    button(words.size(12))
         .padding([3, 9])
         .style(style::ghost)
         .on_press_maybe(msg)
@@ -959,7 +965,9 @@ fn option_rows<'a>(v: &'a LaborView, oi: usize, op: &'a labor::Op) -> Element<'a
         let w = num(&opt.time);
         let on = v.in_tray(&opt.code, &opt.qual);
         let add = if on {
-            button(text("✓ Added").size(12).color(GREEN)).padding([3, 9]).style(style::ghost)
+            button(row![style::symbol("✓").size(12).color(GREEN), text("Added").size(12).color(GREEN)].spacing(4))
+                .padding([3, 9])
+                .style(style::ghost)
         } else {
             button(text("+ Add").size(12).font(style::BOLD))
                 .padding([3, 9])
@@ -1036,10 +1044,12 @@ fn op_card<'a>(v: &'a LaborView, r: &'a Report, i: usize, nested: bool) -> Eleme
         let open = v.overlaps.contains(&op.code);
         c = c.push(
             button(
-                text(format!("{} Overlaps (don't claim together)", if open { "▾" } else { "▸" }))
-                    .size(12)
-                    .font(style::BOLD)
-                    .color(AMBER),
+                row![
+                    style::symbol(if open { "▾" } else { "▸" }).size(12).color(AMBER),
+                    text("Overlaps (don't claim together)").size(12).font(style::BOLD).color(AMBER)
+                ]
+                .spacing(5)
+                .align_y(Alignment::Center),
             )
             .padding(0)
             .style(link_button)
@@ -1216,7 +1226,7 @@ fn tray<'a>(v: &'a LaborView) -> Element<'a, LaborMsg> {
                     code_button(&item.code, 13.0),
                     horizontal_space(),
                     text(time).size(13).font(style::BOLD),
-                    button(text("✕").size(11))
+                    button(style::symbol("✕").size(11))
                         .padding([0, 4])
                         .style(link_button)
                         .on_press(LaborMsg::Remove(i)),

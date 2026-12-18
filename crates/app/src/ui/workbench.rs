@@ -367,10 +367,14 @@ fn diag_tab<'a>(app: &App, ws: &'a Workspace) -> Element<'a, Message> {
         ManualTab::History | ManualTab::Software => format!("Diagnostics · {}", ws.manual.label()),
         _ => "Diagnostics".to_string(),
     };
-    let anchor = button(row![text(label).size(13), text("▾").size(10)].spacing(5).align_y(Alignment::Center))
-        .padding([4, 10])
-        .style(style::tab(on))
-        .on_press(Message::SetManualTab(ManualTab::Diagnostics));
+    let anchor = button(
+        row![text(label).size(13), style::symbol("▾").size(10)]
+            .spacing(5)
+            .align_y(Alignment::Center),
+    )
+    .padding([4, 10])
+    .style(style::tab(on))
+    .on_press(Message::SetManualTab(ManualTab::Diagnostics));
     let item = |t: ManualTab, title: &'static str, about: &'static str| -> Element<'static, Message> {
         button(column![text(title).size(13).font(style::BOLD), text(about).size(11).style(style::muted)].spacing(1))
             .width(Length::Fill)

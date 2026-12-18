@@ -76,6 +76,15 @@ pub const BOLD: Font = Font {
 };
 pub const MONO: Font = Font::MONOSPACE;
 
+/// The symbols (✓ ▾ ▸ ★ ☆ ✕ ↻ ⚠ ✎): Windows' own symbol font, asked for by name. The app's usual font has none of
+/// them, and they'd show as empty boxes.
+pub const SYMBOLS: Font = Font::with_name("Segoe UI Symbol");
+
+/// A symbol (✓, ▾…) in [`SYMBOLS`]: next to words, as its own text in a row with them
+pub fn symbol<'a, Theme: iced::widget::text::Catalog + 'a>(s: &'a str) -> iced::widget::Text<'a, Theme, iced::Renderer> {
+    iced::widget::text(s).font(SYMBOLS)
+}
+
 /// A panel: the top bar, the sidebar, cards
 pub fn panel(theme: &Theme) -> container::Style {
     let c = colors(theme);

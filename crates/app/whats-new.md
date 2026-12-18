@@ -17,10 +17,11 @@
 - The **↑ and ↓ arrow keys** now scroll the page you're looking at (the Xtime View, a Workshop Manual procedure,
   OASIS, TSBs and so on), without moving the sidebar or the contents.
 - Right-click a procedure in the Workshop Manual's contents for **Open in new tab**.
+- Refactor sidebar to remove 'Open Vehicles' and instead sort everything in a very similar xtime-like display.
 
 # Bug Fixes
 - Fixed an issue that would force another "Restart to update" prompt immediately following an update that was already done. Previously, it would download the update via patch first (the new update method), and then re-download the update as a full update file (the old update method).
-
+- Fixed an issue with Windows Font Rendering that led to some app icons appearing as blank squares instead of what they were intended to be (arrow, checkmark, etc.)
 
 ## V0.5.9
 

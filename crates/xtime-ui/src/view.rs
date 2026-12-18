@@ -203,7 +203,7 @@ fn rating_card<'a>(xv: &'a XtimeView, r: &'a crate::ro_view::RatingState) -> Ele
         let on = n <= r.stars;
         stars = stars.push(
             button(
-                text(if on { "★" } else { "☆" })
+                style::symbol(if on { "★" } else { "☆" })
                     .size(26)
                     .color(if on { color(AMBER) } else { color(GREY) }),
             )

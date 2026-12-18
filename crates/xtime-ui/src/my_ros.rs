@@ -244,7 +244,8 @@ fn ro_row<'a>(ro: &'a AssignedRo) -> Element<'a, RosMsg> {
 }
 
 /// A group's name and count, with a thin line after it
-fn separator<'a>(name: &'a str, count: usize) -> Element<'a, RosMsg> {
+/// A group's heading: its name and count, then a line across
+pub fn separator<'a, M: 'a>(name: &'a str, count: usize) -> Element<'a, M> {
     let line = container(Space::with_height(1))
         .width(Length::Fill)
         .style(|theme: &iced::Theme| container::Style {

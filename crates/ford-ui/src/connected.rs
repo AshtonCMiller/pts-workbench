@@ -1505,10 +1505,14 @@ pub fn oasis_card(cv: &ConnectedView) -> Element<'_, ConnectedMsg> {
     let head = row![
         h2("Connected vehicle data"),
         horizontal_space(),
-        button(text(if cv.loading { "Refreshing…" } else { "↻" }).size(13))
-            .padding([3, 10])
-            .style(style::ghost)
-            .on_press_maybe((!cv.loading).then_some(ConnectedMsg::Refresh)),
+        button(if cv.loading {
+            text("Refreshing…").size(13)
+        } else {
+            style::symbol("↻").size(13)
+        })
+        .padding([3, 10])
+        .style(style::ghost)
+        .on_press_maybe((!cv.loading).then_some(ConnectedMsg::Refresh)),
         button(text("Open Connected Vehicle").size(13))
             .padding([3, 10])
             .style(style::ghost)
