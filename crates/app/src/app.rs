@@ -311,6 +311,10 @@ pub struct App {
     pub picture: Option<(String, iced::widget::image::Handle)>,
     /// The welcome screen, while it's up (crate::welcome)
     pub welcome: Option<crate::welcome::Welcome>,
+    /// Your ProDealer account (crate::account), kept up in the background
+    pub account: crate::account::Account,
+    /// A report's page waiting for its RO to open (a workbench:// link, or Go there): the RO, and the page
+    pending_place: Option<(String, crate::place::Place)>,
 }
 
 /// The dashboard's and My ROs' messages (crates/xtime-ui) are the app's own
@@ -656,6 +660,20 @@ pub enum Message {
     CloseFeedback,
     /// The Feedback screen's own messages
     Report(ReportMsg),
+    /// Your account: check in (on start, every hour, after Settings change); what the server said; Settings ›
+    /// Linked accounts' code for the website typed, approved, and how that went
+    AccountCheckin,
+    AccountChecked(Result<feedback::account::Answer, String>),
+    AccountCode(String),
+    AccountApprove,
+    AccountApproved(Result<(), String>),
+    /// The website's account page, in the browser
+    AccountPage,
+    /// workbench:// links (crate::links): the inbox looked at (every second), and one to follow
+    CheckLinks,
+    Link(String),
+    /// Open an RO on a page (a bug report's): the RO, and the page as the report has it
+    OpenPlace(String, Option<serde_json::Value>),
     /// A card over everything has finished going
     OverlayGone,
     /// The app's window is up: the launcher closes its loading window, and keeps using this version
@@ -774,6 +792,8 @@ impl App {
             checking_spiffs: false,
             add_ro: None,
             pending_pinpoint: None,
+            account: Default::default(),
+            pending_place: None,
             pane_shown: None,
             pane_places: std::collections::HashMap::new(),
             diag_menu: false,
@@ -855,7 +875,11 @@ impl App {
         // your ROs, when there's a sign-in to ask with (and every minute, see subscription)
         let ros = Task::done(Message::LoadRos);
         let sync = app.sync_now();
-        (app, Task::batch([focus, count, replies, ros, Task::batch(reopened), sync, welcome]))
+        // your account: a few seconds after starting (and every hour, see subscription); workbench:// links work
+        crate::links::register();
+        let account = Task::perform(tokio::time::sleep(std::time::Duration::from_secs(5)), |_| Message::AccountCheckin);
+        let links = Task::done(Message::CheckLinks);
+        (app, Task::batch([focus, count, replies, ros, Task::batch(reopened), sync, welcome, account, links]))
     }
 
     /// The window tells the taskbar to pin the launcher (in the installed folder), not this program (which can be a
@@ -904,6 +928,49 @@ impl App {
                 Tab::ServiceManual => format!("Workbench › Service Manual › {}", ws.manual.label()),
                 t => format!("Workbench › {}", t.label()),
             },
+        }
+    }
+
+    /// What goes with a bug sent from here: the vehicle showing's RO and page (never its VIN), and this computer's
+    /// account secret
+    fn report_context(&mut self) {
+        self.reports.device = crate::account::secret();
+        self.reports.context = match (self.mode, self.workspace()) {
+            (Mode::Workbench, Some(ws)) => {
+                let place = crate::place::Place::of(ws);
+                let r = &ws.ro;
+                let vehicle = [r.year.as_str(), r.make.as_str(), r.model.as_str()]
+                    .into_iter()
+                    .filter(|s| !s.trim().is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                Some(crate::reports::Context {
+                    ro: r.ro.clone(),
+                    tag: r.tag.clone(),
+                    vehicle,
+                    label: format!("RO {} · {}", r.ro, place.label),
+                    place: place.to_json(&r.vin),
+                })
+            }
+            _ => None,
+        };
+        self.reports.with_context = true;
+    }
+
+    /// Shows a page on an open RO (a report's): its tabs, and what was open in the Service Manual
+    fn go_to(&mut self, ro: &str, place: crate::place::Place) -> Task<Message> {
+        let Some(ws) = self.open.iter_mut().find(|w| w.ro.ro == ro) else {
+            return Task::none();
+        };
+        ws.tab = place.tab;
+        if !matches!(place.manual, ManualTab::Doc(_)) {
+            ws.manual = place.manual;
+        }
+        match place.out() {
+            Some(out) => self.ford_out(ro, out),
+            None if place.tab == Tab::ServiceManual => self.load_manual(),
+            None if place.tab == Tab::XtimeView => self.load_view(ro, false),
+            None => Task::none(),
         }
     }
 
@@ -2370,11 +2437,16 @@ impl App {
                 self.admin.checking = true;
                 // (the feedback server knows the password: asking for everyone's reports with it says whether it's right)
                 let client = self.reports.client();
+                let device = crate::account::secret();
                 return Task::perform(
                     async move {
                         match client.all(&key).await {
                             Ok(_) => {
                                 crate::reports::Reports::keep_key(&key);
+                                // the password also makes this computer's account the owner's (on the website too)
+                                if let Some(d) = device {
+                                    let _ = client.claim_owner(&key, &d).await;
+                                }
                                 Ok(())
                             }
                             Err(e) => Err(e.to_string()),
@@ -2392,6 +2464,7 @@ impl App {
                         self.admin.asking = false;
                         self.admin.error = None;
                         self.admin.note = Some("Admin mode is on: Profiles can reset a PIN or delete a profile".into());
+                        return Task::done(Message::AccountCheckin);
                     }
                     Err(e) => self.admin.error = Some(e),
                 }
@@ -2539,7 +2612,7 @@ impl App {
                         if self.screen == Screen::Setup {
                             self.screen = Screen::Main;
                         }
-                        return reload;
+                        return Task::batch([reload, Task::done(Message::AccountCheckin)]);
                     }
                     Err(e) => self.notice = Some(format!("Couldn't save the settings: {e}")),
                 }
@@ -2869,11 +2942,13 @@ impl App {
                 }
             }
             Message::OpenFeedback => {
+                self.report_context();
                 let task = self.reports.open(self.screen_name(), self.is_admin());
                 self.show_overlay(Overlay::Feedback);
                 return task.map(Message::Report);
             }
             Message::OpenFeedbackMine => {
+                self.report_context();
                 let task = self.reports.open_on(self.screen_name(), crate::reports::Tab::Mine, self.is_admin());
                 self.show_overlay(Overlay::Feedback);
                 return task.map(Message::Report);
@@ -2902,6 +2977,133 @@ impl App {
                 let Ok(list) = r else { return Task::none() };
                 let news: Vec<_> = self.reports.new_replies(&list).iter().map(crate::reports::reply_note).collect();
                 return self.notify(news);
+            }
+            Message::Report(ReportMsg::GoTo(id)) => {
+                let found = match &self.reports.all {
+                    crate::reports::Load::Ready(list) => list.iter().find(|r| r.id == id).cloned(),
+                    _ => None,
+                };
+                if let Some(r) = found {
+                    let close = self.close_overlay();
+                    let go = self.update(Message::OpenPlace(r.ro.clone().unwrap_or_default(), r.place_value()));
+                    return Task::batch([close, go]);
+                }
+            }
+            Message::AccountCheckin => {
+                if self.account.checking || self.screen == Screen::Setup {
+                    return Task::none();
+                }
+                let now_ms = timecard::now_ms();
+                let Some(c) = crate::account::checkin(&self.settings, &self.hours, &self.updates.channel, now_ms) else {
+                    return Task::none();
+                };
+                self.account.checking = true;
+                let client = self.reports.client();
+                return Task::perform(
+                    async move { client.checkin(&c).await.map_err(|e| e.to_string()) },
+                    Message::AccountChecked,
+                );
+            }
+            Message::AccountChecked(r) => {
+                self.account.checking = false;
+                match r {
+                    Ok(a) => {
+                        self.account.answer = Some(a);
+                        self.account.error = None;
+                    }
+                    Err(e) => self.account.error = Some(e),
+                }
+            }
+            Message::AccountCode(t) => {
+                self.account.code = t.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == ' ').take(12).collect();
+                self.account.note = None;
+            }
+            Message::AccountApprove => {
+                let Some(code) = feedback::account::tidy_code(&self.account.code) else {
+                    self.account.note = Some("The code is 8 letters and numbers, like K7QM-4XPA.".into());
+                    return Task::none();
+                };
+                let Some(device) = crate::account::secret() else {
+                    self.account.note = Some("Windows' password store can't be used, so this computer can't sign you in.".into());
+                    return Task::none();
+                };
+                if self.account.approving {
+                    return Task::none();
+                }
+                self.account.approving = true;
+                self.account.note = Some("Approving…".into());
+                let client = self.reports.client();
+                return Task::perform(
+                    async move {
+                        // (checked in first: the account's made, if this is its first time)
+                        client.approve(&device, &code).await.map_err(|e| feedback::account::approve_error(&e))
+                    },
+                    Message::AccountApproved,
+                );
+            }
+            Message::AccountApproved(r) => {
+                self.account.approving = false;
+                match r {
+                    Ok(()) => {
+                        self.account.code.clear();
+                        self.account.note = Some("Approved: you're signed in on prodealer.works.".into());
+                    }
+                    Err(e) => self.account.note = Some(e),
+                }
+            }
+            Message::AccountPage => {
+                if let Err(e) = ford_ui::open_external(feedback::account::ACCOUNT_PAGE) {
+                    self.notice = Some(format!("Couldn't open prodealer.works ({e})"));
+                }
+            }
+            Message::CheckLinks => {
+                let links = launcher::take_links();
+                if !links.is_empty() {
+                    return Task::batch(links.into_iter().map(|l| Task::done(Message::Link(l))));
+                }
+            }
+            Message::Link(link) => match crate::links::parse(&link) {
+                Some(crate::links::Link::Approve(code)) => {
+                    // Settings › Linked accounts, with the code in: one click to approve
+                    let open = self.update(Message::OpenSettings);
+                    let tab = self.update(Message::SettingsTab(SettingsTab::Accounts));
+                    self.account.code = code;
+                    self.account.note = Some("prodealer.works is asking to sign you in. Approve it if that was you.".into());
+                    return Task::batch([open, tab, iced::window::get_latest().and_then(iced::window::gain_focus)]);
+                }
+                Some(crate::links::Link::Open { ro, place, .. }) => {
+                    let go = self.update(Message::OpenPlace(ro, place));
+                    return Task::batch([go, iced::window::get_latest().and_then(iced::window::gain_focus)]);
+                }
+                None => {}
+            },
+            Message::OpenPlace(ro, place) => {
+                let place = place.map(|p| crate::place::Place::from_json(&p));
+                if ro.is_empty() {
+                    self.notice = Some("That report has no RO to open.".into());
+                    return Task::none();
+                }
+                self.screen = Screen::Main;
+                self.mode = Mode::Workbench;
+                // open already, or one of yours: straight there
+                if self.open.iter().any(|w| w.ro.ro == ro) || self.my_ros.iter().any(|r| r.ro == ro) {
+                    let opened = self.update(Message::OpenRo(ro.clone()));
+                    let shown = match place {
+                        Some(p) => self.go_to(&ro, p),
+                        None => Task::none(),
+                    };
+                    return Task::batch([opened, shown]);
+                }
+                // otherwise looked up in Xtime (as + Add an RO does), and the page shown once it's open
+                if let Some(p) = place {
+                    self.pending_place = Some((ro.clone(), p));
+                }
+                self.add_ro = Some(AddRo {
+                    ro,
+                    ..Default::default()
+                });
+                let focus = iced::widget::text_input::focus(add_ro_id());
+                return Task::batch([self.submit_add_ro(), focus]);
             }
             Message::Report(msg) => {
                 let (admin, name) = (self.is_admin(), self.settings.name.clone());
@@ -3679,7 +3881,15 @@ impl App {
                 Task::none()
             }
         };
-        Task::batch([opened, ahead, read, pinpoint])
+        // a report's page waiting for this RO
+        let place = match self.pending_place.take() {
+            Some((pro, p)) if pro == ro => self.go_to(&ro, p),
+            other => {
+                self.pending_place = other;
+                Task::none()
+            }
+        };
+        Task::batch([opened, ahead, read, pinpoint, place])
     }
 
     /// ROs just read from Xtime: their spiff totals, their lines in your hours (to flag, approvals as they come in),
@@ -4001,6 +4211,8 @@ impl App {
             },
             iced::window::open_events().map(|_| Message::WindowOpened),
             iced::time::every(std::time::Duration::from_secs(15 * 60)).map(|_| Message::Report(ReportMsg::Count)),
+            iced::time::every(std::time::Duration::from_secs(60 * 60)).map(|_| Message::AccountCheckin),
+            iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::CheckLinks),
             iced::time::every(std::time::Duration::from_secs(5 * 60)).map(|_| Message::Report(ReportMsg::CheckReplies)),
             // Pair phone: whether it's paired yet, every few seconds while its card is up
             if matches!(self.overlay, Some((Overlay::Phone, _))) {

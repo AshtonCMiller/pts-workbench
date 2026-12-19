@@ -105,6 +105,13 @@ jobs:
             fi
           }
           add "fixed_in TEXT NOT NULL DEFAULT ''"
+          add "account TEXT NOT NULL DEFAULT ''"
+          add "store TEXT NOT NULL DEFAULT ''"
+          add "ro TEXT NOT NULL DEFAULT ''"
+          add "tag TEXT NOT NULL DEFAULT ''"
+          add "vehicle TEXT NOT NULL DEFAULT ''"
+          add "place TEXT NOT NULL DEFAULT ''"
+          npx wrangler d1 execute pts-sync --remote --command "CREATE INDEX IF NOT EXISTS reports_store ON reports (store, created_at)"
 
       # Where the desktop app's releases are kept (src/releases.js): made the first time
       - name: Create the releases bucket (first time only)

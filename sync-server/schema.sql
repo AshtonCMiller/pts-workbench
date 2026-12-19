@@ -7,8 +7,9 @@ CREATE TABLE IF NOT EXISTS stores (
 );
 
 -- Bug reports and feature ideas sent from the app ("Feedback"). Readable on purpose (it's the point),
--- so the app sends no VINs, ROs or customer details with them: the person's name, what they wrote,
--- the app version and which screen they were on.
+-- so the app sends no VINs or customer details with them: the person's name, what they wrote, the app
+-- version, which screen they were on, and for a bug the RO, tag, year / make / model and the exact page
+-- (so it can be opened there). Columns added later (account … place) are added by the deploy workflow.
 CREATE TABLE IF NOT EXISTS reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at INTEGER NOT NULL,
@@ -43,4 +44,65 @@ CREATE INDEX IF NOT EXISTS push_subs_pid ON push_subs (pid);
 CREATE TABLE IF NOT EXISTS config (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+-- ProDealer accounts (src/accounts.js): one per person (their store and employee number), made by the app.
+CREATE TABLE IF NOT EXISTS accounts (
+  id TEXT PRIMARY KEY,            -- SHA-256 of "account|<store>|<employee number>"
+  store TEXT NOT NULL,            -- Xtime store ID
+  dealer TEXT NOT NULL DEFAULT '',-- Ford P&A code
+  emp TEXT NOT NULL,              -- employee number
+  name TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'tech',   -- owner · admin · tech
+  share_hours INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  seen_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS accounts_store ON accounts (store);
+-- Each computer (each Workbench profile on it) that checks in for an account
+CREATE TABLE IF NOT EXISTS devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token TEXT NOT NULL UNIQUE,     -- SHA-256 of the computer's secret (the secret stays in its keyring)
+  account TEXT NOT NULL,
+  computer TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  channel TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  trusted INTEGER NOT NULL DEFAULT 1,  -- may sign people in to the website
+  created_at INTEGER NOT NULL,
+  seen_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS devices_account ON devices (account);
+-- Which days each account used the app (the dealership's day)
+CREATE TABLE IF NOT EXISTS activity (
+  account TEXT NOT NULL,
+  day TEXT NOT NULL,
+  PRIMARY KEY (account, day)
+);
+-- Flagged hours, for the store's admins (this pay period and the last): sent with every check-in
+CREATE TABLE IF NOT EXISTS hours_shared (
+  account TEXT NOT NULL,
+  period_start INTEGER NOT NULL,
+  period_end INTEGER NOT NULL,
+  flagged REAL NOT NULL,
+  ros INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (account, period_start)
+);
+-- Website sign-ins waiting for the app to approve them (10 minutes)
+CREATE TABLE IF NOT EXISTS sign_ins (
+  code TEXT PRIMARY KEY,          -- "K7QM-4XPA", shown on the website
+  poll TEXT NOT NULL,             -- SHA-256 of the website's secret it asks with
+  account TEXT,                   -- set when the app approves it
+  created_at INTEGER NOT NULL,
+  approved_at INTEGER
+);
+-- Signed in on the website (30 days)
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,         -- SHA-256 of the cookie
+  account TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  seen_at INTEGER,
+  agent TEXT NOT NULL DEFAULT ''
 );

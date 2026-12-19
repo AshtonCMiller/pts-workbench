@@ -4,11 +4,19 @@
 //   PUT /v1/store/<id>  { base, data } -> { version }          saved
 //                                      -> 409 { version, data } someone else saved first: merge and retry
 //
-//   POST   /v1/reports                 { kind, title, body, name, reporter, version, platform, screen } -> { id }
+//   POST   /v1/reports                 { kind, title, body, name, reporter, version, platform, screen,
+//                                        device?, ro?, tag?, vehicle?, place? } -> { id }
+//                                      (a bug's RO, tag, year / make / model and the page it happened on, so it can
+//                                      be opened there: never a VIN or customer details)
 //   GET    /v1/reports/mine?reporter=… -> { reports }  what this computer sent, with status and reply
-//   GET    /v1/reports                 -> { reports }  everything        (admin: Authorization: Bearer ADMIN_KEY)
+//   GET    /v1/reports                 -> { reports }  everything        (admin: Authorization: Bearer ADMIN_KEY,
+//                                                                         or the owner signed in on the website)
 //   PATCH  /v1/reports/<id>  { status?, reply?, fixed_in? }               (admin)
 //   DELETE /v1/reports/<id>                                               (admin)
+//
+//   /v1/account/…, /v1/auth/…, /v1/me, /v1/admin/…   ProDealer accounts and the website's account pages
+//                                      (src/accounts.js)
+//   /account/                          the account pages (built from web/ into site/account/)
 //
 //   /v1/push/…                         phone notifications (src/push.js)
 //   /                                  the home page (built from web/ into site/index.html)
@@ -21,6 +29,7 @@
 // at the same time, the second gets 409 with the newer copy, merges it with its own, and tries again.
 
 import { push } from './push.js';
+import { accounts, deviceOf, isOwnerSession } from './accounts.js';
 import { releases, pruneReleases } from './releases.js';
 
 const MAX_BYTES = 4 * 1024 * 1024; // plenty for years of flags
@@ -45,6 +54,7 @@ export default {
     if (url.pathname === '/phone') return Response.redirect(`${url.origin}/phone/`, 302);
 
     if (url.pathname.startsWith('/v1/reports')) return reports(request, env, url);
+    if (/^\/v1\/(account|auth|me|admin)(\/|$)/.test(url.pathname)) return accounts(request, env, url);
     if (url.pathname.startsWith('/v1/push/')) return push(request, env, url);
     // (/download itself only reaches here when the site isn't built: then it's the installer, as before)
     if (url.pathname.startsWith('/updates/') || /^\/download(\/|\/latest)?$/.test(url.pathname)) {
@@ -92,6 +102,19 @@ const STATUSES = ['new', 'planned', 'in-progress', 'done', 'wont-do'];
 const REPORTER = /^[a-f0-9]{32}$/;
 const text = (v, max) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, max);
 
+/** Whether some text has a VIN in it (17 letters and digits whose check digit works out) */
+function hasVin(s) {
+  const value = (c) => (/\d/.test(c) ? Number(c) : 'ABCDEFGH'.includes(c) ? c.charCodeAt(0) - 64
+    : 'JKLMN'.includes(c) ? c.charCodeAt(0) - 73 : c === 'P' ? 7 : c === 'R' ? 9 : c.charCodeAt(0) - 81);
+  const weights = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2];
+  for (const m of String(s).toUpperCase().matchAll(/(?<![A-Z0-9])[A-HJ-NPR-Z0-9]{17}(?![A-Z0-9])/g)) {
+    const v = m[0];
+    const sum = [...v].reduce((n, c, i) => n + value(c) * weights[i], 0) % 11;
+    if (v[8] === (sum === 10 ? 'X' : String(sum))) return true;
+  }
+  return false;
+}
+
 // Constant-time compare, so the admin key can't be guessed a character at a time
 function sameKey(a, b) {
   const x = new TextEncoder().encode(String(a)), y = new TextEncoder().encode(String(b));
@@ -122,9 +145,18 @@ async function reports(request, env, url) {
     const now = Date.now();
     const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM reports WHERE reporter = ? AND created_at > ?').bind(reporter, now - 3600e3).first();
     if ((recent?.n || 0) >= 20) return json({ error: 'too many' }, 429);
-    const r = await env.DB.prepare(`INSERT INTO reports (created_at, updated_at, kind, title, body, name, reporter, version, platform, screen)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(now, now, kind, title, body, text(b?.name, 80), reporter, text(b?.version, 40), text(b?.platform, 60), text(b?.screen, 120)).run();
+    // whose (their account, from this computer's secret: so their store's admins see it), and where it happened
+    const acct = b?.device ? await deviceOf(env, b.device) : null;
+    let place = '';
+    if (b?.place && typeof b.place === 'object') {
+      const p = JSON.stringify(b.place);
+      if (p.length <= 2000 && !hasVin(p)) place = p; // (never a VIN)
+    }
+    const r = await env.DB.prepare(`INSERT INTO reports (created_at, updated_at, kind, title, body, name, reporter, version, platform, screen,
+      account, store, ro, tag, vehicle, place)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(now, now, kind, title, body, text(b?.name, 80), reporter, text(b?.version, 40), text(b?.platform, 60), text(b?.screen, 120),
+        acct?.id || '', acct?.store || '', text(b?.ro, 20), text(b?.tag, 20), text(b?.vehicle, 80), place).run();
     return json({ id: r.meta.last_row_id });
   }
 
@@ -138,11 +170,14 @@ async function reports(request, env, url) {
   }
 
   // The rest is for the admin only
-  if (!env.ADMIN_KEY) return json({ error: 'no admin key set up on the server' }, 503);
-  if (!isAdmin(request, env)) return json({ error: 'not allowed' }, 401);
+  // (the owner signed in on the website counts too)
+  const owner = await isOwnerSession(request, env);
+  if (!owner && !env.ADMIN_KEY) return json({ error: 'no admin key set up on the server' }, 503);
+  if (!owner && !isAdmin(request, env)) return json({ error: 'not allowed' }, 401);
 
   if (path === '/v1/reports' && request.method === 'GET') {
-    const { results } = await env.DB.prepare(`SELECT id, created_at, updated_at, kind, title, body, name, version, platform, screen, status, reply, fixed_in
+    const { results } = await env.DB.prepare(`SELECT id, created_at, updated_at, kind, title, body, name, version, platform, screen, status, reply, fixed_in,
+      store, ro, tag, vehicle, place
       FROM reports ORDER BY created_at DESC LIMIT 1000`).all();
     return json({ reports: results || [] });
   }

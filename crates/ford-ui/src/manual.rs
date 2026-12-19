@@ -1242,6 +1242,8 @@ fn tabs_bar<'a>(m: &'a ManualView) -> Element<'a, ManualMsg> {
             .style(style::toggle(m.contents_open))
             .on_press(ManualMsg::ToggleContents),
     );
+    // the procedures, with the app's sliding highlight behind the one showing
+    let mut open = Vec::new();
     for d in &m.docs {
         let on = m.active.as_deref() == Some(d.key.as_str());
         let title: String = if d.title.chars().count() > 34 {
@@ -1249,7 +1251,7 @@ fn tabs_bar<'a>(m: &'a ManualView) -> Element<'a, ManualMsg> {
         } else {
             d.title.clone()
         };
-        bar = bar.push(
+        open.push(
             row![
                 button(text(title).size(13))
                     .padding([5, 4])
@@ -1260,8 +1262,17 @@ fn tabs_bar<'a>(m: &'a ManualView) -> Element<'a, ManualMsg> {
                     .style(style::tab(on))
                     .on_press(ManualMsg::Close(d.key.clone())),
             ]
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center)
+            .into(),
         );
+    }
+    if !open.is_empty() {
+        let active = m.docs.iter().position(|d| m.active.as_deref() == Some(d.key.as_str()));
+        bar = bar.push(match active {
+            Some(i) => Element::from(anim::tabs(i, open).spacing(4.0)),
+            // (none showing: no highlight)
+            None => Row::with_children(open).spacing(4).into(),
+        });
     }
     let tabs = scrollable(bar.padding([0, 0]))
         .direction(iced::widget::scrollable::Direction::Horizontal(

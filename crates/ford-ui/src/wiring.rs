@@ -6,6 +6,9 @@
 //!   * A page: the drawing on a sheet you drag about and zoom (the wheel, double-click, − Fit +), its pages (‹ ›),
 //!     Find on this page. A blue page number opens that page; a connector, splice or ground shows where it is (the
 //!     location views) and its connector face (Ford's page, in your browser). Back goes to the page before.
+//!   * The pointer on a connector's name: its face pops up beside it (face.rs), the pin the diagram shows it at
+//!     highlighted, with that pin's circuit, wire color, gauge and what it's for. Clicking it opens it big: the face,
+//!     every pin, and "Show location view" at the bottom.
 //!
 //! The connector list, the location index and connector faces are Ford's own pages: they open in your browser.
 //! The drawing itself: paper.rs.
@@ -14,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ford::wiring::{self, Cell, Hit, HitKind, Link, Location, PageInfo, Toc};
+use ford::wiring::{self, Cell, Connector, Hit, HitKind, Link, Location, PageInfo, Toc};
 use iced::widget::image::Handle;
 use iced::widget::{Column, button, checkbox, column, container, horizontal_space, pick_list, row, stack, text, text_input};
 use iced::{Alignment, Element, Length, Point, Rectangle, Size, Task};
@@ -33,12 +36,44 @@ pub struct At {
     pub title: String,
 }
 
-/// A connector, splice or ground clicked: where it is
+/// A connector, splice or ground clicked: where it is. A connector with a face opens big (over the tab): the pin
+/// clicked at lit, a second one picked (on its face or its list) lit in another color, the pin under the pointer,
+/// and its face drawn for those
 #[derive(Debug, Clone)]
 pub struct Pop {
     pub name: String,
     pub face: String,
     pub places: Option<Result<Vec<Location>, FordError>>,
+    pub pin: String,
+    pub second: String,
+    over: Option<(usize, String)>,
+    pub phase: anim::Phase,
+    pics: Option<(String, Vec<crate::face::Pic>)>,
+}
+
+impl Pop {
+    /// Shown big (a connector with a face), rather than the little card
+    pub fn big(&self) -> bool {
+        !self.face.is_empty()
+    }
+}
+
+/// The pointer on a connector's name: which, its face's name, the pin the diagram shows it at, and where the pointer
+/// came onto it (on the sheet's area)
+#[derive(Debug, Clone)]
+pub struct Hover {
+    pub name: String,
+    pub face: String,
+    pub pin: String,
+    pub at: Point,
+}
+
+/// A connector's face, read from Ford (once per connector)
+#[derive(Debug, Clone)]
+pub enum FaceState {
+    Loading,
+    Ready(Arc<Connector>),
+    Failed(String),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -84,6 +119,10 @@ pub struct WiringView {
     find_at: usize,
     pub pop: Option<Pop>,
     dark: bool,
+    /// The connector the pointer's on, the faces read, and the one showing drawn (for which face, pin and look)
+    hover: Option<Hover>,
+    faces: HashMap<String, FaceState>,
+    face_pics: Option<(String, Vec<(Handle, Size)>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -124,11 +163,22 @@ pub enum WiringMsg {
     Find(String),
     FindNext,
     ClosePop,
+    /// The big view: a pin picked (from its list, or clicked on its face: lit too, or not again); the pointer over a
+    /// face (which, and where on it), off it, a click on it; gone (after sliding away); a location view from it
+    PickPin(String),
+    FaceMoved(usize, Point),
+    FaceLeft,
+    FacePressed,
+    PopGone,
+    ShowLocation(At),
     Located(String, Result<Vec<Location>, FordError>),
     /// Ford's page for what's showing (in your browser); a connector face; its address, worked out
     FordPage,
     Face(String),
     OpenUrl(Option<String>),
+    /// The pointer onto a link on the drawing (which, and where), or off them; a connector's face, read
+    Hover(Option<(usize, Point)>),
+    FaceLoaded(String, Result<Arc<Connector>, FordError>),
     /// The page again (after a problem)
     Retry,
     SignIn,
@@ -356,7 +406,103 @@ impl WiringView {
 
     pub fn update(&mut self, msg: WiringMsg, env: &Env) -> (Task<WiringMsg>, Vec<Out>) {
         let mut outs = Vec::new();
+        // another page: no connector's face up from the last one
+        if matches!(
+            msg,
+            WiringMsg::Open(_)
+                | WiringMsg::OpenCell(_)
+                | WiringMsg::Back
+                | WiringMsg::Contents
+                | WiringMsg::PickPage(_)
+                | WiringMsg::PrevPage
+                | WiringMsg::NextPage
+        ) {
+            self.hover = None;
+        }
         let task = match msg {
+            // (the big view's up: nothing under it)
+            WiringMsg::Hover(_) if self.pop.as_ref().is_some_and(Pop::big) => Task::none(),
+            WiringMsg::Hover(over) => {
+                let link = over.and_then(|(i, at)| Some((self.drawing.as_ref()?.links.get(i)?.1.clone(), at)));
+                self.hover = match link {
+                    Some((Link::Item { name, face, pin }, at)) if !face.is_empty() => Some(Hover { name, face, pin, at }),
+                    _ => None,
+                };
+                let task = match &self.hover {
+                    Some(h) if !self.faces.contains_key(&h.face) => {
+                        self.faces.insert(h.face.clone(), FaceState::Loading);
+                        let (ford, vin, face) = (env.ford.clone(), self.vin.clone(), h.face.clone());
+                        Task::perform(
+                            async move {
+                                let r = ford.wiring_connector(&vin, &face).await.map(Arc::new).map_err(err);
+                                (face, r)
+                            },
+                            |(f, r)| WiringMsg::FaceLoaded(f, r),
+                        )
+                    }
+                    _ => Task::none(),
+                };
+                self.draw_face();
+                task
+            }
+            WiringMsg::PickPin(pin) => {
+                if let Some(p) = self.pop.as_mut() {
+                    let same = |a: &str, b: &str| a.trim_start_matches('0') == b.trim_start_matches('0');
+                    if same(&pin, &p.second) || same(&pin, &p.pin) {
+                        p.second.clear();
+                    } else {
+                        p.second = pin;
+                    }
+                }
+                self.draw_big();
+                Task::none()
+            }
+            WiringMsg::FaceMoved(i, at) => {
+                if let Some(p) = self.pop.as_mut() {
+                    let pin = p
+                        .pics
+                        .as_ref()
+                        .and_then(|(_, pics)| pics.get(i))
+                        .and_then(|pic| pic.pin_at(at))
+                        .map(|c| (i, c.to_string()));
+                    if p.over != pin {
+                        p.over = pin;
+                    }
+                }
+                Task::none()
+            }
+            WiringMsg::FaceLeft => {
+                if let Some(p) = self.pop.as_mut() {
+                    p.over = None;
+                }
+                Task::none()
+            }
+            WiringMsg::FacePressed => match self.pop.as_ref().and_then(|p| p.over.clone()) {
+                Some((_, pin)) => self.update(WiringMsg::PickPin(pin), env).0,
+                None => Task::none(),
+            },
+            WiringMsg::PopGone => {
+                if self.pop.as_ref().is_some_and(|p| matches!(p.phase, anim::Phase::Leaving(_))) {
+                    self.pop = None;
+                }
+                Task::none()
+            }
+            WiringMsg::ShowLocation(at) => {
+                self.pop = None;
+                self.open(env, at, true)
+            }
+            WiringMsg::FaceLoaded(face, r) => {
+                self.faces.insert(
+                    face,
+                    match r {
+                        Ok(c) => FaceState::Ready(c),
+                        Err(e) => FaceState::Failed(e.text()),
+                    },
+                );
+                self.draw_face();
+                self.draw_big();
+                Task::none()
+            }
             WiringMsg::Load => self.load(env, true),
             WiringMsg::SetUp => {
                 if self.error == Some(FordError::NotSetUp) {
@@ -607,20 +753,41 @@ impl WiringView {
                         let _ = crate::open_external(&u);
                         Task::none()
                     }
-                    Some(Link::Item { name, face }) => {
+                    Some(Link::Item { name, face, pin }) => {
+                        let big = !face.is_empty();
+                        self.hover = None;
                         self.pop = Some(Pop {
                             name: name.clone(),
-                            face,
+                            face: face.clone(),
                             places: None,
+                            pin,
+                            second: String::new(),
+                            over: None,
+                            phase: if big { anim::Phase::Entering(std::time::Instant::now()) } else { anim::Phase::Still },
+                            pics: None,
                         });
+                        let mut tasks = Vec::new();
+                        // its face (unless it's read, or being read)
+                        if big && !self.faces.contains_key(&face) {
+                            self.faces.insert(face.clone(), FaceState::Loading);
+                            let (ford, vin) = (env.ford.clone(), self.vin.clone());
+                            tasks.push(Task::perform(
+                                async move {
+                                    let r = ford.wiring_connector(&vin, &face).await.map(Arc::new).map_err(err);
+                                    (face, r)
+                                },
+                                |(f, r)| WiringMsg::FaceLoaded(f, r),
+                            ));
+                        }
+                        self.draw_big();
                         let (ford, vin) = (env.ford.clone(), self.vin.clone());
-                        let mut tasks = vec![Task::perform(
+                        tasks.push(Task::perform(
                             async move {
                                 let r = ford.wiring_locations(&vin, &name).await.map_err(err);
                                 (name, r)
                             },
                             |(n, r)| WiringMsg::Located(n, r),
-                        )];
+                        ));
                         // the location views' pages (which apply to this VIN)
                         if !self.pages.contains_key("151") {
                             let (ford, vin) = (env.ford.clone(), self.vin.clone());
@@ -637,10 +804,19 @@ impl WiringView {
                     }
                 }
             }
-            WiringMsg::ClosePop => {
-                self.pop = None;
-                Task::none()
-            }
+            WiringMsg::ClosePop => match self.pop.as_mut() {
+                // the big view slides away first
+                Some(p) if p.big() => {
+                    if !matches!(p.phase, anim::Phase::Leaving(_)) {
+                        p.phase = anim::Phase::Leaving(std::time::Instant::now());
+                    }
+                    Task::perform(tokio::time::sleep(anim::MODAL_OUT), |_| WiringMsg::PopGone)
+                }
+                _ => {
+                    self.pop = None;
+                    Task::none()
+                }
+            },
             WiringMsg::Located(name, r) => {
                 if let Some(p) = self.pop.as_mut().filter(|p| p.name == name) {
                     p.places = Some(r);
@@ -740,6 +916,33 @@ impl WiringView {
     }
 
     /// The search's results for the kind picked (this vehicle's, unless "Only this vehicle" is off), in order
+    /// The face of the connector the pointer's on, drawn (once per face, pin and look)
+    fn draw_face(&mut self) {
+        let Some(h) = &self.hover else { return };
+        let Some(FaceState::Ready(conn)) = self.faces.get(&h.face) else {
+            return;
+        };
+        let key = format!("{}|{}|{}", h.face, h.pin, self.dark);
+        if self.face_pics.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        self.face_pics = Some((key, crate::face::render(conn, &h.pin, self.dark)));
+    }
+
+    /// The big view's face drawn (once per pin and look)
+    fn draw_big(&mut self) {
+        let dark = self.dark;
+        let Some(p) = self.pop.as_mut().filter(|p| p.big()) else { return };
+        let Some(FaceState::Ready(conn)) = self.faces.get(&p.face) else {
+            return;
+        };
+        let key = format!("{}|{}|{}", p.pin, p.second, dark);
+        if p.pics.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        p.pics = Some((key, crate::face::render_big(conn, &p.pin, &p.second, dark)));
+    }
+
     pub fn shown_hits<'a>(&self, all: &'a [Hit]) -> Vec<&'a Hit> {
         let kind = self.search.as_ref().and_then(|s| s.kind);
         let mut list: Vec<&Hit> = all
@@ -1116,6 +1319,7 @@ fn page_view<'a>(w: &'a WiringView, at: &'a At) -> Element<'a, WiringMsg> {
             WiringMsg::Click,
             WiringMsg::Size,
         )
+        .on_hover(WiringMsg::Hover)
         .into(),
         _ => paper::paper(
             Size::new(1100.0, 850.0),
@@ -1150,7 +1354,32 @@ fn page_view<'a>(w: &'a WiringView, at: &'a At) -> Element<'a, WiringMsg> {
             .center_x(Length::Fill),
         );
     }
-    if let Some(p) = &w.pop {
+    // the connector the pointer's on: its face, beside the pointer (kept inside the sheet)
+    if let Some(h) = &w.hover {
+        let shown = match w.faces.get(&h.face) {
+            Some(FaceState::Ready(c)) => {
+                let pics = w.face_pics.as_ref().map(|(_, p)| p.as_slice()).unwrap_or(&[]);
+                crate::face::Shown::Ready(c, pics)
+            }
+            Some(FaceState::Failed(e)) => crate::face::Shown::Failed(e.clone()),
+            _ => crate::face::Shown::Loading,
+        };
+        let card_w = crate::face::CARD_W;
+        let tall = 380.0;
+        let x = if h.at.x + 18.0 + card_w <= w.size.width {
+            h.at.x + 18.0
+        } else {
+            (h.at.x - 18.0 - card_w).max(0.0)
+        };
+        let y = (h.at.y + 18.0).min((w.size.height - tall).max(0.0));
+        layers = layers.push(container(crate::face::card(&h.name, &h.pin, shown)).padding(iced::Padding {
+            top: y,
+            left: x,
+            right: 0.0,
+            bottom: 0.0,
+        }));
+    }
+    if let Some(p) = w.pop.as_ref().filter(|p| !p.big()) {
         layers = layers.push(
             container(pop_card(w, p))
                 .padding(14)
@@ -1158,11 +1387,105 @@ fn page_view<'a>(w: &'a WiringView, at: &'a At) -> Element<'a, WiringMsg> {
                 .align_x(iced::alignment::Horizontal::Right),
         );
     }
-    column![head, layers.height(Length::Fill), hint]
+    let page = column![head, layers.height(Length::Fill), hint]
         .spacing(10)
         .padding(16)
-        .height(Length::Fill)
-        .into()
+        .height(Length::Fill);
+    match w.pop.as_ref().filter(|p| p.big()) {
+        Some(p) => stack![page, anim::modal(big_view(w, p), p.phase, WiringMsg::ClosePop)].into(),
+        None => page.into(),
+    }
+}
+
+/// A connector clicked, big: its face and pins (face.rs), and its location view at the bottom
+fn big_view<'a>(w: &'a WiringView, p: &'a Pop) -> Element<'a, WiringMsg> {
+    let conn = match w.faces.get(&p.face) {
+        Some(FaceState::Ready(c)) => Ok(Some(c.as_ref())),
+        Some(FaceState::Failed(e)) => Err(e.clone()),
+        _ => Ok(None),
+    };
+    let pics = p.pics.as_ref().map(|(_, x)| x.as_slice()).unwrap_or(&[]);
+    let msgs = crate::face::BigMsgs {
+        moved: std::rc::Rc::new(WiringMsg::FaceMoved),
+        left: WiringMsg::FaceLeft,
+        pressed: WiringMsg::FacePressed,
+        pick: std::rc::Rc::new(WiringMsg::PickPin),
+        close: WiringMsg::ClosePop,
+    };
+    let over = p.over.as_ref().map(|(i, c)| (*i, c.as_str()));
+    crate::face::enlarged(&p.name, &p.pin, &p.second, over, conn, pics, msgs, locations(w, p))
+}
+
+/// The big view's bottom: "Show location view" (the first that fits this VIN), the others if there are more, and
+/// Ford's own page
+fn locations<'a>(w: &'a WiringView, p: &'a Pop) -> Element<'a, WiringMsg> {
+    let f = w.features();
+    let fits = |n: u32| {
+        w.pages
+            .get("151")
+            .and_then(|l| l.iter().find(|x| x.page == n))
+            .is_none_or(|x| wiring::page_applies(x, f))
+    };
+    let go = |l: &Location| {
+        WiringMsg::ShowLocation(At {
+            cell: "151".into(),
+            page: l.page,
+            item: p.name.clone(),
+            title: format!("{} location", p.name),
+        })
+    };
+    let ford = ghost("Ford's page ›", Some(WiringMsg::Face(p.face.clone())));
+    let (main, note, others): (Option<WiringMsg>, String, Vec<&Location>) = match &p.places {
+        None => (None, "Finding where it is…".into(), Vec::new()),
+        Some(Err(e)) => (None, format!("Couldn't find where it is ({})", e.text()), Vec::new()),
+        Some(Ok(list)) if list.is_empty() => (None, "No location view for this one".into(), Vec::new()),
+        Some(Ok(list)) => {
+            let first = list.iter().find(|l| fits(l.page)).unwrap_or(&list[0]);
+            let label = |l: &Location| {
+                format!(
+                    "{}{} · 151-{}",
+                    if l.qual.is_empty() { String::new() } else { format!("{}, ", l.qual) },
+                    if l.desc.is_empty() { "Location" } else { &l.desc },
+                    l.page
+                )
+            };
+            (
+                Some(go(first)),
+                label(first),
+                list.iter().filter(|l| !std::ptr::eq(*l, first)).collect(),
+            )
+        }
+    };
+    let mut col = column![
+        row![
+            button(text("Show location view").size(14).font(style::BOLD))
+                .padding([8, 18])
+                .style(button::primary)
+                .on_press_maybe(main),
+            text(note).size(12).style(style::muted),
+            horizontal_space(),
+            ford,
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center)
+    ]
+    .spacing(8);
+    if !others.is_empty() {
+        let mut more = iced::widget::Row::new()
+            .spacing(6)
+            .push(text("Also shown in:").size(12).style(style::muted));
+        for l in others {
+            let label = format!("{} · 151-{}", if l.desc.is_empty() { "Location" } else { &l.desc }, l.page);
+            more = more.push(
+                button(text(label).size(12))
+                    .padding([3, 8])
+                    .style(style::ghost)
+                    .on_press(go(l)),
+            );
+        }
+        col = col.push(more.align_y(Alignment::Center).wrap());
+    }
+    col.into()
 }
 
 fn pop_card<'a>(w: &'a WiringView, p: &'a Pop) -> Element<'a, WiringMsg> {

@@ -294,6 +294,7 @@ pub struct Paper<'a, Message> {
     on_view: Box<dyn Fn(View) -> Message + 'a>,
     on_click: Box<dyn Fn(Point) -> Message + 'a>,
     on_size: Box<dyn Fn(Size) -> Message + 'a>,
+    on_hover: Option<Box<dyn Fn(Option<(usize, Point)>) -> Message + 'a>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -320,6 +321,16 @@ pub fn paper<'a, Message>(
         on_view: Box::new(on_view),
         on_click: Box::new(on_click),
         on_size: Box::new(on_size),
+        on_hover: None,
+    }
+}
+
+impl<'a, Message> Paper<'a, Message> {
+    /// Hear when the pointer comes onto a link (which, of the `links` given, and where the pointer is on the sheet's
+    /// area) and leaves it (none): while it's still, not while the sheet's dragged or zoomed
+    pub fn on_hover(mut self, f: impl Fn(Option<(usize, Point)>) -> Message + 'a) -> Self {
+        self.on_hover = Some(Box::new(f));
+        self
     }
 }
 
@@ -333,6 +344,8 @@ struct State {
     target: Option<View>,
     size: Size,
     last_click: Option<(Instant, Point)>,
+    /// The link the pointer's on (its place in the list)
+    hover: Option<usize>,
 }
 
 fn ease(t: f32) -> f32 {
@@ -402,6 +415,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Paper<'_, Message> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let Some(p) = cursor.position_over(bounds) {
+                    hover_to(st, None, &self.on_hover, shell);
                     st.drag = Some((p, shown, false));
                     st.glide = None;
                     return event::Status::Captured;
@@ -424,7 +438,22 @@ impl<Message> Widget<Message, Theme, Renderer> for Paper<'_, Message> {
                     }
                     return event::Status::Captured;
                 }
+                // the pointer on a link (the smallest under it, as a click picks), or off them
+                let over = cursor.position_over(bounds).and_then(|p| {
+                    let local = Point::new(p.x - bounds.x, p.y - bounds.y);
+                    let at = shown.point(local);
+                    self.links
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, l)| at.x >= l.x - 2.0 && at.x <= l.x + l.width + 2.0 && at.y >= l.y - 2.0 && at.y <= l.y + l.height + 2.0)
+                        .min_by(|a, b| (a.1.width * a.1.height).total_cmp(&(b.1.width * b.1.height)))
+                        .map(|(i, _)| (i, local))
+                });
+                if over.map(|(i, _)| i) != st.hover {
+                    hover_to(st, over, &self.on_hover, shell);
+                }
             }
+            Event::Mouse(mouse::Event::CursorLeft) => hover_to(st, None, &self.on_hover, shell),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 if let Some((start, v0, moved)) = st.drag.take() {
                     if !moved {
@@ -445,6 +474,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Paper<'_, Message> {
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 if let Some(p) = cursor.position_over(bounds) {
+                    hover_to(st, None, &self.on_hover, shell);
                     let steps = match delta {
                         mouse::ScrollDelta::Lines { y, .. } => y,
                         mouse::ScrollDelta::Pixels { y, .. } => y / 60.0,
@@ -556,6 +586,80 @@ impl<Message> Widget<Message, Theme, Renderer> for Paper<'_, Message> {
             mouse::Interaction::Grab
         }
     }
+}
+
+/// The pointer's onto a link (or off them): told, when anyone's listening
+#[allow(clippy::type_complexity)]
+fn hover_to<'a, Message>(
+    st: &mut State,
+    over: Option<(usize, Point)>,
+    on_hover: &Option<Box<dyn Fn(Option<(usize, Point)>) -> Message + 'a>>,
+    shell: &mut Shell<'_, Message>,
+) {
+    let was = st.hover;
+    st.hover = over.map(|(i, _)| i);
+    if was != st.hover {
+        if let Some(f) = on_hover {
+            shell.publish(f(over));
+        }
+    }
+}
+
+/// A small drawing (a connector's face) drawn whole, to fit in `max` (in the window's units), at twice that many
+/// pixels for a sharp look: its picture, and the size to show it at. Transparent where nothing's drawn.
+pub fn render_svg(svg: &str, max: Size) -> Option<(Handle, Size)> {
+    let mut opt = usvg::Options::default();
+    opt.fontdb = fonts();
+    opt.font_family = "Arial".into();
+    let tree = usvg::Tree::from_str(svg, &opt).ok()?;
+    let s = tree.size();
+    let fit = (max.width / s.width().max(1.0)).min(max.height / s.height().max(1.0));
+    let shown = Size::new(s.width() * fit, s.height() * fit);
+    let z = fit * 2.0;
+    let (w, h) = ((s.width() * z).ceil() as u32, (s.height() * z).ceil() as u32);
+    let mut pm = tiny_skia::Pixmap::new(w.max(1), h.max(1))?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(z, z), &mut pm.as_mut());
+    // (tiny-skia keeps its colors premultiplied; a picture wants them as they are)
+    let mut px = pm.take();
+    for p in px.chunks_exact_mut(4) {
+        let a = u16::from(p[3]);
+        if a > 0 && a < 255 {
+            for c in &mut p[..3] {
+                *c = ((u16::from(*c) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    Some((Handle::from_rgba(w.max(1), h.max(1), px), shown))
+}
+
+/// [`render_svg`], and where each group whose id starts with `prefix` is drawn (the rest of its id, and its box in
+/// the picture's units)
+pub fn render_svg_marked(svg: &str, max: Size, prefix: &str) -> Option<(Handle, Size, Vec<(String, Rectangle)>)> {
+    let (handle, shown) = render_svg(svg, max)?;
+    let mut opt = usvg::Options::default();
+    opt.fontdb = fonts();
+    opt.font_family = "Arial".into();
+    let tree = usvg::Tree::from_str(svg, &opt).ok()?;
+    let fit = shown.width / tree.size().width().max(1.0);
+    let mut marks = Vec::new();
+    fn walk(g: &usvg::Group, prefix: &str, fit: f32, marks: &mut Vec<(String, Rectangle)>) {
+        for n in g.children() {
+            if let usvg::Node::Group(g) = n {
+                if let Some(rest) = g.id().strip_prefix(prefix) {
+                    let b = g.abs_bounding_box();
+                    if !rest.is_empty() && !rest.contains('_') && b.width() > 0.0 {
+                        marks.push((
+                            rest.to_string(),
+                            Rectangle::new(Point::new(b.x() * fit, b.y() * fit), Size::new(b.width() * fit, b.height() * fit)),
+                        ));
+                    }
+                }
+                walk(g, prefix, fit, marks);
+            }
+        }
+    }
+    walk(tree.root(), prefix, fit, &mut marks);
+    Some((handle, shown, marks))
 }
 
 impl<'a, Message: 'a> From<Paper<'a, Message>> for Element<'a, Message> {

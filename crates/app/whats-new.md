@@ -18,6 +18,7 @@
   OASIS, TSBs and so on), without moving the sidebar or the contents.
 - Right-click a procedure in the Workshop Manual's contents for **Open in new tab**.
 - Refactor sidebar to remove 'Open Vehicles' and instead sort everything in a very similar xtime-like display.
+- When viewing the Service Manual, the current active tab is now highlighted.
 
 # Bug Fixes
 - Fixed an issue that would force another "Restart to update" prompt immediately following an update that was already done. Previously, it would download the update via patch first (the new update method), and then re-download the update as a full update file (the old update method).

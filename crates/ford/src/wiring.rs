@@ -148,8 +148,9 @@ pub enum Link {
         item: String,
         title: String,
     },
-    /// A connector, splice or ground ("C1689"), with its connector face's name ("EQDCFC1689")
-    Item { name: String, face: String },
+    /// A connector, splice or ground ("C1689"), with its connector face's name ("EQDCFC1689") and the pin the
+    /// drawing shows it at ("3"; from its group, `CONN_C1689_3`; empty when there's none)
+    Item { name: String, face: String, pin: String },
     /// One of Ford's pages
     Url(String),
 }
@@ -650,6 +651,7 @@ pub fn prepare(text: &str) -> std::result::Result<Prepared, String> {
                     attr(&a, "name").filter(|n| !n.trim().is_empty()).map(|n| Link::Item {
                         name: n.trim().to_string(),
                         face: attr(&a, "faceview").unwrap_or("").trim().to_string(),
+                        pin: String::new(),
                     })
                 } else {
                     page_link(&href).or_else(|| {
@@ -682,6 +684,18 @@ pub fn prepare(text: &str) -> std::result::Result<Prepared, String> {
             ("a", true) => {
                 open.pop();
                 out.push_str("</g>");
+            }
+            // a connector's group inside its link: the pin it's drawn at (`CONN_C202_3`)
+            ("g", false) if attr(&attrs(&tag), "id").is_some_and(|id| id.starts_with("CONN_")) => {
+                let id = attr(&attrs(&tag), "id").unwrap_or("").to_string();
+                if let Some(Some(l)) = open.iter().rev().find(|o| o.is_some()) {
+                    if let Link::Item { name, pin, .. } = &mut links[*l].2 {
+                        if pin.is_empty() {
+                            *pin = pin_of(&id, name);
+                        }
+                    }
+                }
+                out.push_str(&tag);
             }
             ("text", false) if !tag.ends_with("/>") => {
                 let id = format!("wt{}", texts.len());
@@ -719,6 +733,123 @@ pub fn prepare(text: &str) -> std::result::Result<Prepared, String> {
         links,
         texts,
     })
+}
+
+/// The pin in a connector's group ID: `CONN_C202_3` → "3" (`CONN_C202` alone: none)
+fn pin_of(id: &str, name: &str) -> String {
+    let rest = id.strip_prefix("CONN_").unwrap_or(id);
+    let rest = rest.strip_prefix(name).map(|r| r.trim_start_matches('_')).unwrap_or_else(|| rest.rsplit('_').next().unwrap_or(""));
+    if rest == name { String::new() } else { rest.trim().to_string() }
+}
+
+// ---------- connector faces ----------
+
+/// One pin of a connector: its cavity ("3"), circuit ("CDC30"), wire color ("BU-GY"), gauge ("22"), what it's for
+/// ("SWITCH - IGNITION # KEY IN") and its qualifier; empty circuit: not used
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Pin {
+    pub cavity: String,
+    pub circuit: String,
+    pub color: String,
+    pub gauge: String,
+    pub function: String,
+    pub qualifier: String,
+}
+
+/// One face of a connector (an inline connector has two: its male and female halves), and its drawing (SVG)
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Face {
+    pub file: String,
+    pub gender: String,
+    pub harness: String,
+    pub pins: Vec<Pin>,
+    pub svg: String,
+}
+
+/// A connector's face view (Ford's Connector Viewer): what it is, its pins and its face drawings
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Connector {
+    /// "C250"
+    pub number: String,
+    /// "IGNITION SWITCH"
+    pub description: String,
+    /// The connector's color ("BK")
+    pub color: String,
+    pub pins: Vec<Pin>,
+    pub faces: Vec<Face>,
+}
+
+impl Connector {
+    /// A pin by its cavity ("3"; "03" too)
+    pub fn pin(&self, cavity: &str) -> Option<&Pin> {
+        let want = cavity.trim().trim_start_matches('0');
+        let same = |p: &&Pin| p.cavity.trim() == cavity.trim() || (!want.is_empty() && p.cavity.trim().trim_start_matches('0') == want);
+        self.pins
+            .iter()
+            .find(same)
+            .or_else(|| self.faces.iter().flat_map(|f| f.pins.iter()).find(same))
+    }
+}
+
+/// A field, whatever case Ford wrote its name in
+fn field<'a>(v: &'a Value, name: &str) -> Option<&'a Value> {
+    let o = v.as_object()?;
+    o.get(name)
+        .or_else(|| o.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v))
+}
+
+fn field_text(v: &Value, name: &str) -> String {
+    match field(v, name) {
+        Some(Value::String(s)) => clean(s),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn read_pins(v: Option<&Value>) -> Vec<Pin> {
+    let list = v.and_then(|p| field(p, "PinList")).and_then(Value::as_array);
+    list.map(|l| {
+        l.iter()
+            .map(|p| Pin {
+                cavity: field_text(p, "Cavity"),
+                circuit: field_text(p, "CircuitNumber"),
+                color: field_text(p, "Color"),
+                // (Ford's spelling)
+                gauge: Some(field_text(p, "Guage")).filter(|g| !g.is_empty()).unwrap_or_else(|| field_text(p, "Gauge")),
+                function: field_text(p, "Function"),
+                qualifier: field_text(p, "Qualifier"),
+            })
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Ford's GetConnectorDetails answer (`{ "Connector": { "CNumber", "Description", "Color", "Pins": { "PinList" },
+/// "Faces": { "FaceList": [{ "File", "Gender", "HarnessId", "Pins" }] } } }`)
+pub fn read_connector(v: &Value) -> Connector {
+    let c = field(v, "Connector").unwrap_or(v);
+    let faces = field(c, "Faces")
+        .and_then(|f| field(f, "FaceList"))
+        .and_then(Value::as_array)
+        .map(|l| {
+            l.iter()
+                .map(|f| Face {
+                    file: field_text(f, "File"),
+                    gender: field_text(f, "Gender"),
+                    harness: field_text(f, "HarnessId"),
+                    pins: read_pins(field(f, "Pins")),
+                    svg: String::new(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Connector {
+        number: field_text(c, "CNumber"),
+        description: field_text(c, "Description"),
+        color: field_text(c, "Color"),
+        pins: read_pins(field(c, "Pins")),
+        faces,
+    }
 }
 
 /// The pictures a drawing fetches from elsewhere (their `href`s as written)
@@ -1052,6 +1183,33 @@ impl Ford {
         Ok(read_locations(&v))
     }
 
+    /// A connector's face view (Ford's Connector Viewer, `face`: "ELKCFC250"): its pins, and each face's drawing
+    pub async fn wiring_connector(&self, vin: &str, face: &str) -> Result<Connector> {
+        let info = self.wiring_info(vin).await?;
+        let v = self
+            .content_json(&Self::wiring_api(&info, "GetConnectorDetails", &[("cell", "150"), ("item", face)]))
+            .await?;
+        let mut c = read_connector(&v);
+        if c.number.is_empty() && c.pins.is_empty() && c.faces.is_empty() {
+            return Err(Error::Format("Ford's wiring server has no face view for this connector".into()));
+        }
+        for f in &mut c.faces {
+            if f.file.is_empty() {
+                continue;
+            }
+            let url = Self::wiring_api(
+                &info,
+                "GetConnectorImages",
+                &[("cell", "150"), ("item", face), ("svgfilename", f.file.as_str())],
+            );
+            // (a face that won't load: the pins still show)
+            if let Ok(svg) = self.content_text(&url, "text/html, image/svg+xml, */*").await {
+                f.svg = svg;
+            }
+        }
+        Ok(c)
+    }
+
     /// Ford's search, wiring only (components, connectors, splices, grounds, diagrams)
     pub async fn wiring_search(&self, vin: &str, text: &str) -> Result<Vec<Hit>> {
         let q: String = text.trim().chars().take(100).collect();
@@ -1218,7 +1376,8 @@ mod tests {
             p.links[0].2,
             Link::Item {
                 name: "C202".into(),
-                face: "EQDCIC202".into()
+                face: "EQDCIC202".into(),
+                pin: String::new()
             }
         );
         assert_eq!(
@@ -1246,5 +1405,29 @@ mod tests {
         );
         assert_eq!(picture_url("b.png", "https://h/x/y/1.svg?q=/z").unwrap(), "https://h/x/y/b.png");
         assert_eq!(data_url(b"foobar", "image/png"), "data:image/png;base64,Zm9vYmFy");
+    }
+
+    #[test]
+    fn reads_a_connector() {
+        let v: Value = serde_json::from_str(
+            r#"{"Connector":{"CNumber":"C250","Description":"IGNITION SWITCH","Color":"BK",
+              "Pins":{"PinList":[{"Cavity":"1","CircuitNumber":"CDC35","Color":"BU-WH","Guage":"22","Function":"SWITCH - IGNITION # START","Qualifier":""},
+                                 {"Cavity":"5","CircuitNumber":"","Color":"","Guage":"","Function":"","Qualifier":""}]},
+              "Faces":{"FaceList":[{"File":"du5t-14489-la.svg","Gender":"Female","HarnessId":"14401","Pins":null}]}}}"#,
+        )
+        .unwrap();
+        let c = read_connector(&v);
+        assert_eq!((c.number.as_str(), c.description.as_str(), c.color.as_str()), ("C250", "IGNITION SWITCH", "BK"));
+        assert_eq!(c.faces[0].file, "du5t-14489-la.svg");
+        assert_eq!(c.faces[0].harness, "14401");
+        let p = c.pin("01").unwrap();
+        assert_eq!((p.circuit.as_str(), p.color.as_str(), p.gauge.as_str()), ("CDC35", "BU-WH", "22"));
+        assert!(c.pin("5").unwrap().circuit.is_empty());
+        assert_eq!(pin_of("CONN_C202_3", "C202"), "3");
+        assert_eq!(pin_of("CONN_C102A_1", "C102A"), "1");
+        assert_eq!(pin_of("CONN_C202", "C202"), "");
+        // the pin from the connector's group in the drawing
+        let p = prepare(r#"<svg viewBox="0 0 10 10"><a name="C202" faceview="EQDCIC202"><g id="CONN_C202_3"><text>3</text><text>C202</text></g></a></svg>"#).unwrap();
+        assert!(matches!(&p.links[0].2, Link::Item { pin, .. } if pin == "3"));
     }
 }

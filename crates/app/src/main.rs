@@ -16,14 +16,19 @@
 //!   print/        printing inside the app (the spiff sheet): Windows' Print window, then drawn on the printer
 //!   ros.rs        your ROs from Xtime (loaded every minute while signed in)
 //!   reports.rs    the Feedback screen: sending bug reports and ideas, their replies (the feedback crate asks)
+//!   account.rs    your ProDealer account, kept up in the background (check-ins, approving a website sign-in)
+//!   links.rs      workbench:// links from the website; place.rs: a page on a vehicle, to open again
 //!   ui/           the screens: top bar, sidebar, dashboard, workbench, settings; style.rs the colors
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // no console window on Windows
 
+mod account;
 mod app;
 mod clock;
+mod links;
 mod notes;
 mod pay;
 mod phone;
+mod place;
 mod print;
 mod profiles;
 mod reports;
@@ -42,6 +47,17 @@ mod whats_new;
 mod workspace;
 
 fn main() -> iced::Result {
+    // a workbench:// link (the website): for the window that's open already, if there is one (an older launcher
+    // starts the app with it)
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(link) = launcher::link_in(&args) {
+        launcher::leave_link(link);
+        if launcher::app_running() {
+            return Ok(());
+        }
+    }
+    // says the app's open (to the launcher, for links), until it closes
+    let _running = launcher::hold_running();
     // its windows share the launcher's taskbar button (and a pinned one: see App::taskbar)
     launcher::use_app_id();
     // the profile in use (its folder: everything the app reads and keeps)

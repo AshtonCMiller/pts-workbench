@@ -2,7 +2,9 @@
 //! (set status, reply, delete). Its tabs slide like the rest of the app, and their content moves between tabs.
 
 use feedback::{Kind, Report, Status};
-use iced::widget::{Column, button, column, container, horizontal_space, pick_list, row, text, text_editor, text_input};
+use iced::widget::{
+    Column, button, checkbox, column, container, horizontal_space, pick_list, row, text, text_editor, text_input,
+};
 // scrolling that glides (crates/ui-kit)
 use iced::{Alignment, Element, Length};
 use ui_kit::scroll::scrollable;
@@ -142,13 +144,14 @@ fn send(r: &Reports) -> Element<'_, Message> {
                 .height(160)
                 .padding(8),
             text(format!(
-                "Sent with your name, the app's version and where you were ({}). Never VINs, ROs or customer details.",
+                "Sent with your name, the app's version and where you were ({}). Never VINs or customer details.",
                 r.screen
             ))
             .size(12)
             .style(style::muted),
         ]
         .spacing(4),
+        context(r),
         row![
             text(r.sent.clone().unwrap_or_default()).size(13),
             horizontal_space(),
@@ -306,6 +309,26 @@ fn all(r: &Reports) -> Element<'_, Message> {
     })
 }
 
+/// A bug sent from a vehicle: its RO and page go with it (so it can be opened right there), unless that's turned off
+fn context(r: &Reports) -> Element<'_, Message> {
+    match (&r.context, r.kind) {
+        (Some(c), Kind::Bug) => container(
+            column![
+                checkbox("Include the RO and the page I'm on", r.with_context)
+                    .on_toggle(|on| msg(ReportMsg::WithContext(on)))
+                    .text_size(13),
+                text(c.label.as_str()).size(12).style(style::muted),
+            ]
+            .spacing(4),
+        )
+        .padding([8, 12])
+        .width(Length::Fill)
+        .style(style::panel)
+        .into(),
+        _ => iced::widget::Space::new(0, 0).into(),
+    }
+}
+
 fn report_item<'a>(r: &'a Reports, x: &'a Report) -> Element<'a, Message> {
     let id = x.id;
     // (the title takes what's left and wraps: a long one never pushes the status off the card)
@@ -322,7 +345,13 @@ fn report_item<'a>(r: &'a Reports, x: &'a Report) -> Element<'a, Message> {
         x.name.clone().unwrap_or_else(|| "Someone".into()),
         date(x.created_at),
         x.version.clone().map(|v| format!("v{v}")).unwrap_or_default(),
-        x.screen.clone().unwrap_or_default(),
+        x.place_value()
+            .and_then(|p| p["label"].as_str().map(str::to_string))
+            .filter(|l| !l.is_empty())
+            .or_else(|| x.screen.clone())
+            .unwrap_or_default(),
+        x.ro.clone().filter(|r| !r.is_empty()).map(|r| format!("RO {r}")).unwrap_or_default(),
+        x.vehicle.clone().unwrap_or_default(),
         x.platform.clone().unwrap_or_default(),
     ]
     .into_iter()
@@ -385,6 +414,13 @@ fn report_item<'a>(r: &'a Reports, x: &'a Report) -> Element<'a, Message> {
                 .padding([5, 10])
                 .style(style::ghost)
                 .on_press(msg(ReportMsg::SaveReply(id))),
+            button(text("Go there").size(13))
+                .padding([5, 10])
+                .style(style::ghost)
+                .on_press_maybe(
+                    (x.ro.as_deref().is_some_and(|r| !r.is_empty()) || x.place_value().is_some())
+                        .then_some(msg(ReportMsg::GoTo(id))),
+                ),
             button(text(if deleting { "Really delete?" } else { "Delete" }).size(13))
                 .padding([5, 10])
                 .style(if deleting { button::danger } else { style::ghost })

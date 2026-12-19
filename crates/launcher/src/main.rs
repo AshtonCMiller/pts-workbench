@@ -41,7 +41,15 @@ const ENV_NO_UPDATE: &str = "PTS_WORKBENCH_NO_UPDATE";
 fn main() -> ExitCode {
     // the loading window shares the app's taskbar button (and a pinned one)
     launcher::use_app_id();
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // a workbench:// link (from the website): into the app's inbox; when it's open already, that's all
+    if let Some(link) = launcher::link_in(&args).map(str::to_string) {
+        launcher::leave_link(&link);
+        if launcher::app_running() {
+            return ExitCode::SUCCESS;
+        }
+        args.retain(|a| !a.trim().starts_with(launcher::LINK_SCHEME));
+    }
     let here = match std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
         Some(d) => d,
         None => return ExitCode::FAILURE,

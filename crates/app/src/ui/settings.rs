@@ -65,7 +65,7 @@ pub(super) fn dealership(app: &App) -> Element<'_, Message> {
 pub(super) fn employee(app: &App) -> Element<'_, Message> {
     field(
         "Employee number",
-        "Your Xtime employee number: your name and ROs are found with it.",
+        "XTime employee number. Used for personalizing your experience.",
         &app.draft.employee_number,
         Field::EmployeeNumber,
     )
@@ -110,7 +110,7 @@ pub(super) fn sync(app: &App) -> Element<'_, Message> {
         .spacing(8)
         .align_y(Alignment::Center),
         text(format!(
-            "{} · Encrypted on this computer with your store ID and employee number; never VINs or customer details.",
+            "{} · Encrypted on this computer.",
             app.sync.describe(crate::timecard::now_ms())
         ))
         .size(12)
@@ -153,7 +153,7 @@ fn appearance(app: &App) -> Element<'_, Message> {
     let theme_part = column![
         themes,
         text(match theme {
-            ThemeChoice::Auto => "Follows Windows: light or dark as it is, changing when it does.",
+            ThemeChoice::Auto => "Follows windows color theme.",
             ThemeChoice::Light => "Always light.",
             ThemeChoice::Dark => "Always dark.",
         })
@@ -178,18 +178,18 @@ fn appearance(app: &App) -> Element<'_, Message> {
         choice(
             Graphics::Standard,
             "Standard",
-            "Draws with the graphics card: smooth, and easy on the computer."
+            "GPU-Accelerated. Higher performance, but can have issues on some lower-end devices."
         ),
         choice(
             Graphics::Compatible,
             "Compatible",
-            "Draws without the graphics card: a little slower, but never flickers. Pick it if the whole window flickers."
+            "CPU Rendering. Slower, but more reliable. Recommended if graphical artifacting is present."
         ),
     ]
     .spacing(6);
     if graphics != app.started_graphics {
         graphics_part = graphics_part.push(
-            text("Changes the next time Workbench starts: close it and open it again.")
+            text("Changes are applied at next start.")
                 .size(12)
                 .font(style::BOLD),
         );
@@ -202,7 +202,7 @@ fn appearance(app: &App) -> Element<'_, Message> {
         section("Graphics", Some("How the window is drawn."), graphics_part),
         section(
             "Welcome screen",
-            Some("Greets you, shows today at a glance, and checks IDS, FDRS and VCI Software for updates."),
+            Some("At-A-Glance view. Will check your computer for available updates to ford software."),
             welcome
         ),
     ]
@@ -252,16 +252,64 @@ fn accounts(app: &App) -> Element<'_, Message> {
         );
     }
     column![
-        text("Workbench signs in to these for you, with this profile's own sign-ins.")
+        prodealer(app),
+        text("Workbench attempts to login in the background.")
             .size(13)
             .style(style::muted),
         list,
-        text("Signing in opens Xtime's or Ford's own sign-in page in a small window. Passwords stay with Windows' own password store, never in Workbench's files.")
+        text("Signing in opens Xtime's or Ford's own sign-in page in a small window.")
             .size(12)
             .style(style::muted),
     ]
     .spacing(14)
     .into()
+}
+
+/// Your ProDealer account: made and kept up in the background; here it approves a sign-in on prodealer.works
+fn prodealer(app: &App) -> Element<'_, Message> {
+    let a = &app.account;
+    let (state, color) = match (&a.answer, &a.error) {
+        (Some(ans), _) if !ans.trusted => (format!("{} · waiting to be trusted", ans.role_label()), [0xb4, 0x53, 0x09]),
+        (Some(ans), _) => (ans.role_label().to_string(), [0x15, 0x80, 0x3d]),
+        (None, Some(_)) => ("Server Unreachable".to_string(), [0x6b, 0x72, 0x80]),
+        (None, None) if a.checking => ("Checking…".to_string(), [0x1a, 0x5f, 0xb4]),
+        (None, None) => ("Not checked in".to_string(), [0x6b, 0x72, 0x80]),
+    };
+    let ready = feedback::account::tidy_code(&a.code).is_some() && !a.approving;
+    let mut c = column![
+        row![
+            text("ProDealer account").size(15).font(style::BOLD),
+            pill(state, color),
+            horizontal_space(),
+            button(text("Open prodealer.works").size(13))
+                .padding([5, 12])
+                .style(style::ghost)
+                .on_press(Message::AccountPage),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+        text("Unique identifier used to associate data from this computer to you directly.\nPrimarily used for the purposes of Dispatching tickets.")
+        .size(12)
+        .style(style::muted),
+        row![
+            text_input("Login Code", &a.code)
+                .on_input(Message::AccountCode)
+                .on_submit(Message::AccountApprove)
+                .padding([6, 10])
+                .width(260),
+            button(text("Sign in to prodealer.works").size(13).wrapping(text::Wrapping::None))
+                .padding([6, 14])
+                .style(button::primary)
+                .on_press_maybe(ready.then_some(Message::AccountApprove)),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    ]
+    .spacing(8);
+    if let Some(n) = &a.note {
+        c = c.push(text(n.as_str()).size(12));
+    }
+    container(c).padding(14).width(Length::Fill).style(style::panel).into()
 }
 
 // ---------- About Workbench ----------
@@ -289,7 +337,7 @@ fn channel_choices(app: &App) -> Vec<ChannelChoice> {
         },
         ChannelChoice {
             id: ANY_BETA.into(),
-            label: "Newest beta (any channel)".into(),
+            label: "Newest Beta".into(),
         },
     ];
     let listed: &[Channel] = match &app.channels {
@@ -306,7 +354,7 @@ fn channel_choices(app: &App) -> Vec<ChannelChoice> {
     if !out.iter().any(|c| &c.id == mine) {
         out.push(ChannelChoice {
             id: mine.clone(),
-            label: format!("{mine} beta (no longer offered)"),
+            label: format!("{mine} beta · not available."),
         });
     }
     out
@@ -392,12 +440,12 @@ fn about(app: &App) -> Element<'_, Message> {
         container(version).padding(16).width(Length::Fill).style(style::panel),
         section(
             "Update channel",
-            Some("Which versions this computer updates to (the same for every profile here)."),
+            Some("Try the newest features before they're ready, or keep the most stable build."),
             channel,
         ),
         section(
             "Admin mode",
-            Some("For whoever looks after Workbench here: resetting a forgotten PIN, deleting a profile."),
+            Some("Gives special superpowers to the people that need it."),
             admin(app),
         ),
     ]
@@ -412,7 +460,7 @@ fn admin(app: &App) -> Element<'_, Message> {
     let mut c = column![
         row![
             text(if a.unlocked {
-                "On: Profiles can reset a PIN or delete a profile"
+                "On: Remember, with great power comes great responsibility."
             } else {
                 "Off"
             })
@@ -433,7 +481,7 @@ fn admin(app: &App) -> Element<'_, Message> {
     if a.asking && !a.unlocked {
         c = c.push(
             row![
-                text_input("The Feedback password", &a.key)
+                text_input("Administrative Password", &a.key)
                     .id(admin_field_id())
                     .secure(true)
                     .on_input(Message::AdminKey)
@@ -453,7 +501,7 @@ fn admin(app: &App) -> Element<'_, Message> {
             .align_y(Alignment::Center),
         );
         c = c.push(
-            text("It's checked with the feedback server. Admin mode stays on until it's switched off, the profile's switched or Workbench closes.")
+            text("Authenticated with backend server. Admin mode stays on until it's switched off, the profile's switched or Workbench closes.")
                 .size(12)
                 .style(style::muted),
         );

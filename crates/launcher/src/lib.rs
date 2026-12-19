@@ -94,6 +94,106 @@ pub fn app_dir() -> PathBuf {
     PathBuf::from(".pts-workbench")
 }
 
+// ---------- workbench:// links ----------
+//
+// The website's "Open in Workbench" and "Open Workbench to approve" are workbench:// links: Windows starts the
+// launcher with the link (the app puts the link's registry entry in place, crates/app/src/links.rs). When the app's
+// already open, the link is left in its inbox (`links\` in the app's folder) and the launcher is done at once; the
+// app looks there every second. Otherwise the app starts as usual and finds it there.
+
+/// What a link starts with
+pub const LINK_SCHEME: &str = "workbench:";
+
+/// The app's inbox of links
+pub fn links_dir() -> PathBuf {
+    app_dir().join("links")
+}
+
+/// Leaves a link in the app's inbox
+pub fn leave_link(link: &str) {
+    let dir = links_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let _ = std::fs::write(dir.join(format!("{nanos}-{}.link", std::process::id())), link.trim());
+}
+
+/// The links waiting in the inbox (oldest first), taken out of it
+pub fn take_links() -> Vec<String> {
+    let Ok(read) = std::fs::read_dir(links_dir()) else { return Vec::new() };
+    let mut files: Vec<PathBuf> = read
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "link"))
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .filter_map(|p| {
+            let link = std::fs::read_to_string(&p).ok();
+            let _ = std::fs::remove_file(&p);
+            link.map(|l| l.trim().to_string()).filter(|l| l.starts_with(LINK_SCHEME) && l.len() < 8192)
+        })
+        .collect()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn running_file() -> PathBuf {
+    app_dir().join("running.lock")
+}
+
+/// Held while the app is open (Windows: nothing else can open the file then); dropped when it closes
+pub struct Running(#[allow(dead_code)] Option<std::fs::File>);
+
+/// Says the app is open, for as long as what's answered is kept
+pub fn hold_running() -> Running {
+    let _ = std::fs::create_dir_all(app_dir());
+    Running(open_running())
+}
+
+#[cfg(windows)]
+fn open_running() -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .share_mode(0)
+        .open(running_file())
+        .ok()
+}
+
+#[cfg(not(windows))]
+fn open_running() -> Option<std::fs::File> {
+    None
+}
+
+/// Whether the app is open already (Windows only: elsewhere, never)
+#[cfg(windows)]
+pub fn app_running() -> bool {
+    // ERROR_SHARING_VIOLATION: the app has it
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(running_file())
+        .err()
+        .and_then(|e| e.raw_os_error())
+        == Some(32)
+}
+
+#[cfg(not(windows))]
+pub fn app_running() -> bool {
+    false
+}
+
+/// A link among a program's arguments
+pub fn link_in(args: &[String]) -> Option<&str> {
+    args.iter().map(|a| a.trim()).find(|a| a.starts_with(LINK_SCHEME))
+}
+
 /// Where downloaded versions go
 pub fn updates_dir() -> PathBuf {
     app_dir().join("versions")

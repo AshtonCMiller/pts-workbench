@@ -1,8 +1,13 @@
 //! Feedback: bug reports and feature ideas, sent to the app's sync server (`sync-server/src/worker.js`, `/v1/reports`).
 //!
 //! A report carries the person's name, what they wrote, the app version, the computer's system and which screen they
-//! were on: never VINs, RO numbers or customer details. Each computer has a random reporter ID ([`reporter_id`]) so
-//! people can see their own reports' status and replies. One person (the admin) reads them all with a password.
+//! were on; a bug, also the RO, tag, year / make / model and the exact page it happened on (so it can be opened
+//! there): never a VIN or customer details. Each computer has a random reporter ID ([`reporter_id`]) so people can
+//! see their own reports' status and replies. One person (the admin) reads them all with a password.
+//!
+//! [`account`]: everyone's ProDealer account, kept up in the background (no sign-up).
+
+pub mod account;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -123,6 +128,25 @@ pub struct Report {
     pub platform: Option<String>,
     #[serde(default)]
     pub screen: Option<String>,
+    /// A bug's RO, tag, year / make / model, and the page it happened on (JSON, as [`NewReport::place`])
+    #[serde(default)]
+    pub ro: Option<String>,
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub vehicle: Option<String>,
+    #[serde(default)]
+    pub place: Option<String>,
+}
+
+impl Report {
+    /// Its page, as the app sent it (none: it didn't say)
+    pub fn place_value(&self) -> Option<Value> {
+        self.place
+            .as_deref()
+            .filter(|p| !p.is_empty())
+            .and_then(|p| serde_json::from_str(p).ok())
+    }
 }
 
 /// A report to send
@@ -137,8 +161,21 @@ pub struct NewReport {
     pub reporter: String,
     pub version: String,
     pub platform: String,
-    /// Where in the app ("Workbench › Service Manual › OASIS"): never which vehicle or RO
+    /// Where in the app ("Workbench › Service Manual › OASIS")
     pub screen: String,
+    /// This computer's account secret (account.rs), so the person's store's admins see it: none without one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    /// A bug's RO, tag and year / make / model (never the VIN)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ro: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub tag: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub vehicle: String,
+    /// The page it happened on, so it can be opened there (the app's own description: no VIN in it)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<Value>,
 }
 
 /// What to change on a report (the admin); fields left out stay as they are
@@ -194,7 +231,7 @@ pub fn reporter_id(app_dir: &std::path::Path) -> String {
 }
 
 /// 32 random hex characters (from the standard library's randomly keyed hasher; no other library needed)
-fn random_hex32() -> String {
+pub(crate) fn random_hex32() -> String {
     use std::hash::{BuildHasher, Hasher};
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -227,7 +264,7 @@ impl Client {
         }
     }
 
-    async fn call(&self, method: Method, path: &str, body: Option<Value>, admin_key: Option<&str>) -> Result<Response> {
+    pub(crate) async fn call(&self, method: Method, path: &str, body: Option<Value>, admin_key: Option<&str>) -> Result<Response> {
         let url = workbench_net::join(&self.base, path)?;
         let mut req = Http::request(method, url).header("Accept", "application/json");
         if let Some(k) = admin_key {

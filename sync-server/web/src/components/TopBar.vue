@@ -24,6 +24,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll));
         <a href="/#features">Features</a>
         <a href="/#phone">Phone</a>
         <a href="/#next">What's next</a>
+        <a href="/account/">Account</a>
         <a class="btn small" href="/download/">Download</a>
       </nav>
     </div>

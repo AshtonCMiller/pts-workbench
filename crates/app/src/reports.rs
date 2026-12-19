@@ -137,6 +137,21 @@ pub enum ReportMsg {
     CheckReplies,
     /// Your reports, for new replies (the app turns those into notifications: `Reports::new_replies`)
     Replies(Result<Vec<Report>, Error>),
+    /// A bug's RO and page go with it, or not
+    WithContext(bool),
+    /// Open a report's RO on the page it happened on (the app does it: app.rs `OpenPlace`)
+    GoTo(i64),
+}
+
+/// What goes with a bug sent from a vehicle: its RO, tag, year / make / model and the page (never the VIN)
+#[derive(Debug, Clone, PartialEq)]
+pub struct Context {
+    pub ro: String,
+    pub tag: String,
+    pub vehicle: String,
+    /// What's said about it on the form ("RO 820367 · Service Manual › Wiring › 151-3")
+    pub label: String,
+    pub place: serde_json::Value,
 }
 
 /// The replies seen already (in a notification, or on My reports): a hash of each report's reply, so a changed reply
@@ -251,6 +266,11 @@ pub struct Reports {
     pub new_count: usize,
     /// Where in the app Feedback was opened from (sent with a report)
     pub screen: String,
+    /// The vehicle and page it was opened on (a bug sends it, unless that's turned off), and this computer's account
+    /// secret (so the person's store's admins see their reports)
+    pub context: Option<Context>,
+    pub with_context: bool,
+    pub device: Option<String>,
     /// The line at the top of the admin's list ("Saved", or what went wrong)
     pub note: Option<String>,
     /// The replies seen already (none: never looked yet)
@@ -288,6 +308,9 @@ impl Reports {
             key_text: String::new(),
             new_count: 0,
             screen: String::new(),
+            context: None,
+            with_context: true,
+            device: None,
             note: None,
             shown_tab: Tab::Send,
             tab_phase: Phase::Still,
@@ -385,6 +408,9 @@ impl Reports {
         match msg {
             ReportMsg::Tab(t) => return self.show(t, admin),
             ReportMsg::Kind(k) => self.kind = k,
+            ReportMsg::WithContext(on) => self.with_context = on,
+            // (app.rs handles it before it gets here)
+            ReportMsg::GoTo(_) => {}
             ReportMsg::Title(t) => self.title = t,
             ReportMsg::Body(action) => self.body.perform(action),
             ReportMsg::Send => {
@@ -410,7 +436,20 @@ impl Reports {
                     version: std::env::var(launcher::ENV_VERSION).unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into()),
                     platform: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
                     screen: self.screen.chars().take(120).collect(),
+                    device: self.device.clone(),
+                    ro: String::new(),
+                    tag: String::new(),
+                    vehicle: String::new(),
+                    place: None,
                 };
+                // a bug: its RO and page, so it can be opened there (ideas don't need them)
+                let mut report = report;
+                if let (Kind::Bug, true, Some(c)) = (self.kind, self.with_context, &self.context) {
+                    report.ro = c.ro.clone();
+                    report.tag = c.tag.clone();
+                    report.vehicle = c.vehicle.clone();
+                    report.place = Some(c.place.clone());
+                }
                 let client = self.client.clone();
                 return Task::perform(async move { client.send(&report).await }, ReportMsg::Sent);
             }
@@ -580,6 +619,10 @@ mod reply_tests {
             version: None,
             platform: None,
             screen: None,
+            ro: None,
+            tag: None,
+            vehicle: None,
+            place: None,
         }
     }
 

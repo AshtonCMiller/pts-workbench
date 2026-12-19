@@ -26,11 +26,13 @@ export default defineConfig({
     outDir: out,
     emptyOutDir: false,
     assetsDir: 'assets',
-    // the pages: the home page, and /download/ (it starts the download and says what to do next)
+    // the pages: the home page, /download/ (it starts the download and says what to do next) and /account/
     rollupOptions: {
       input: {
         home: fileURLToPath(new URL('./index.html', import.meta.url)),
         download: fileURLToPath(new URL('./download/index.html', import.meta.url)),
+        // /account/: sign in with Workbench; your account, and for admins their store and its feedback
+        account: fileURLToPath(new URL('./account/index.html', import.meta.url)),
         // the phone page as a Vue app, being tried out at /phone/next/ (phone/next/index.html says how to switch over)
         phone: fileURLToPath(new URL('./phone/index.html', import.meta.url)),
       },

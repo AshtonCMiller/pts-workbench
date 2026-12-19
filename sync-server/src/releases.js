@@ -155,6 +155,32 @@ export async function releases(request, env, url) {
   return new Response(request.method === 'HEAD' ? null : obj.body, { headers });
 }
 
+/** What's out (the accounts page, src/accounts.js): what each channel points at, and every release still kept */
+export async function releaseOverview(env) {
+  if (!env.RELEASES) return { channels: [], kept: [] };
+  const channels = [];
+  for (const name of CHANNELS) {
+    const m = await channel(env, name);
+    if (m?.version) channels.push({ id: name, name: name === 'latest' ? 'Stable' : 'Newest beta', version: m.version });
+  }
+  for (const c of await betaChannels(env)) {
+    const m = await channel(env, `beta/${c.id}`);
+    if (m?.version) channels.push({ id: `beta/${c.id}`, name: `Beta · ${channelName(c.id)}`, version: m.version, at: c.at });
+  }
+  const kept = [];
+  let cursor;
+  do {
+    const page = await env.RELEASES.list({ prefix: 'releases/', delimiter: '/', cursor });
+    for (const p of page.delimitedPrefixes || []) {
+      const tag = p.slice('releases/'.length, -1);
+      if (TAG.test(tag)) kept.push(tag.slice(1));
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  kept.sort((a, b) => compareVersions(b, a));
+  return { channels, kept };
+}
+
 /** Every night: deletes old releases, keeping the newest few of each kind and the ones the channels point at */
 export async function pruneReleases(env) {
   if (!env.RELEASES) return;

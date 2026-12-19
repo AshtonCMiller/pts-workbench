@@ -20,6 +20,7 @@ pub mod article;
 pub mod connected;
 pub mod diagnostics;
 pub mod doc_tab;
+pub mod face;
 pub mod document;
 pub mod labor;
 pub mod manual;
