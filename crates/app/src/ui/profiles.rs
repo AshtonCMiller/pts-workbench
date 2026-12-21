@@ -133,9 +133,9 @@ fn pin_field<'a>(typed: &str, wrong: bool) -> Element<'a, Message> {
             .on_submit(Message::SubmitProfilePin)
             .padding(8),
         text(if wrong {
-            "That's not its PIN (forgotten: an admin can reset it, in Settings › About Workbench › Admin mode)"
+            "Incorrect PIN"
         } else {
-            "Its PIN (four digits)"
+            "four-digit PIN"
         })
         .size(11)
         .style(style::muted),
@@ -153,7 +153,7 @@ fn add_form<'a>(name: &str, number: &str, pin: &str, error: Option<&str>) -> Ele
             .on_input(Message::AddProfileName)
             .on_submit(Message::SubmitAddProfile)
             .padding(8),
-        text_input("Employee number (Xtime finds their ROs with it)", number)
+        text_input("XTime Employee number", number)
             .on_input(Message::AddProfileNumber)
             .on_submit(Message::SubmitAddProfile)
             .padding(8),
@@ -207,7 +207,7 @@ pub fn kind_card(app: &App) -> Element<'_, Message> {
             row![badge(p, 40.0), text(format!("Welcome, {}", p.name)).size(20).font(style::BOLD)]
                 .spacing(12)
                 .align_y(Alignment::Center),
-            text("Which part of the shop is this profile for? It changes what the app shows first. (It can be changed in Settings.)")
+            text("What department are you in?\nChange this anytime in Settings>Profiles")
                 .size(13),
             choice(
                 Kind::Main,
@@ -215,8 +215,7 @@ pub fn kind_card(app: &App) -> Element<'_, Message> {
             ),
             choice(
                 Kind::Quick,
-                "Quick service and oil changes: each vehicle opens on its maintenance specs (oil, capacities, \
-                 torques, tires); no Diagnostics or wiring.",
+                "More oriented to quick lube technicians. Focuses on Maintenance information, avoids diagnostics.",
             ),
         ]
         .spacing(14),
@@ -291,7 +290,7 @@ pub fn settings_tab(app: &App) -> Element<'_, Message> {
             row![
                 text("Switching to this profile asks for its PIN.").size(12).style(style::muted),
                 horizontal_space(),
-                button(text("Take the PIN off").size(12))
+                button(text("Remove PIN").size(12))
                     .padding([3, 8])
                     .style(style::ghost)
                     .on_press(Message::ClearSettingsPin),
@@ -325,7 +324,7 @@ pub fn settings_tab(app: &App) -> Element<'_, Message> {
         ]
         .spacing(14)
         .align_y(Alignment::Center),
-        column![text("Part of the shop").font(style::BOLD), kinds].spacing(6),
+        column![text("Department").font(style::BOLD), kinds].spacing(6),
         column![text("PIN").font(style::BOLD), pin].spacing(6),
         employee(app),
         from_xtime(app),
@@ -372,7 +371,7 @@ pub fn settings_tab(app: &App) -> Element<'_, Message> {
             }
             let asked = app.admin.confirm_delete.as_deref() == Some(p.id.as_str());
             actions = actions.push(
-                button(text(if asked { "Really delete?" } else { "Delete" }).size(12))
+                button(text(if asked { "Are you sure?" } else { "Delete" }).size(12))
                     .padding([4, 10])
                     .style(if asked { button::danger } else { style::ghost })
                     .on_press_maybe((!here && !first).then(|| Message::AdminDelete(p.id.clone()))),

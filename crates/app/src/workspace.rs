@@ -30,6 +30,8 @@ pub struct Workspace {
     pub next_doc: u32,
     /// The Maintenance tab's specs (a Quick Lane profile's)
     pub maint: Maint,
+    /// The ProDemand tab (a non-Ford vehicle's: crate::prodemand)
+    pub pd: crate::prodemand::PdView,
 }
 
 /// The Maintenance tab: the specs read from the Workshop Manual (ford::specs)
@@ -58,6 +60,12 @@ impl Workspace {
             .collect::<Vec<_>>()
             .join(" · ");
         let labor = ford_ui::LaborView::new(ro.vin.clone(), line);
+        let pd = crate::prodemand::PdView::new(prodemand::Known {
+            year: ro.year.clone(),
+            make: ro.make.clone(),
+            model: ro.model.clone(),
+            vin: ro.vin.clone(),
+        });
         Self {
             ro,
             tab: Tab::XtimeView, // a vehicle opens on its RO
@@ -73,7 +81,14 @@ impl Workspace {
             docs: Vec::new(),
             next_doc: 1,
             maint: Maint::NotRead,
+            pd,
         }
+    }
+
+    /// A Ford, Lincoln or Mercury (PTS has it); otherwise ProDemand has its tab. (An RO that doesn't say: a Ford.)
+    pub fn is_ford(&self) -> bool {
+        let make = self.ro.make.trim().to_ascii_lowercase();
+        make.is_empty() || ["ford", "lincoln", "mercury", "motorcraft"].iter().any(|m| make.starts_with(m))
     }
 
     /// "2026 Ford Bronco"
@@ -95,6 +110,8 @@ pub enum Tab {
     ServiceManual,
     /// PTS itself, opened on the vehicle (the website, inside the app)
     PtsSite,
+    /// Mitchell 1 ProDemand: a non-Ford vehicle's fluids, specs and labor (crate::prodemand)
+    ProDemand,
 }
 
 impl Tab {
@@ -110,6 +127,7 @@ impl Tab {
             Tab::XtimeSite => "Xtime RO Page",
             Tab::ServiceManual => "Service Manual",
             Tab::PtsSite => "PTS",
+            Tab::ProDemand => "ProDemand",
         }
     }
 }

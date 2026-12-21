@@ -1019,14 +1019,14 @@ fn contents(w: &WiringView) -> Element<'_, WiringMsg> {
         "Wiring Diagrams".into(),
         sub,
         row![
-            ghost("Back to the page", (!w.back.is_empty()).then_some(WiringMsg::Back)),
+            ghost("Back", (!w.back.is_empty()).then_some(WiringMsg::Back)),
             ghost("Ford's page", Some(WiringMsg::FordPage)),
         ]
         .spacing(6)
         .into(),
     );
     let mut bar = row![
-        text_input("Filter the diagrams, or search: C1689, G100, battery monitoring sensor…", &w.filter)
+        text_input("Search", &w.filter)
             .on_input(WiringMsg::Filter)
             .on_submit(WiringMsg::Search)
             .padding([8, 12])
@@ -1054,16 +1054,16 @@ fn contents(w: &WiringView) -> Element<'_, WiringMsg> {
     .spacing(8)
     .align_y(Alignment::Center);
     if w.features().is_some() {
-        bar = bar.push(checkbox("Only this vehicle", w.only).on_toggle(WiringMsg::Only).text_size(13));
+        bar = bar.push(checkbox("Filter by VIN", w.only).on_toggle(WiringMsg::Only).text_size(13));
     }
     let body: Element<'_, WiringMsg> = if let Some(s) = &w.search {
         search_results(w, s)
     } else if let Some(t) = &w.toc {
         diagram_list(w, t)
     } else if let Some(e) = &w.error {
-        problem(e, "the wiring book", WiringMsg::Load)
+        problem(e, "Table of Contents", WiringMsg::Load)
     } else {
-        card(text("Loading the wiring book…").style(style::muted))
+        card(text("Loading...").style(style::muted))
     };
     column![head, bar, body].spacing(12).padding(16).height(Length::Fill).into()
 }
@@ -1107,7 +1107,7 @@ fn diagram_list<'a>(w: &'a WiringView, t: &'a Toc) -> Element<'a, WiringMsg> {
         .align_y(Alignment::Center);
         match c.kind.as_str() {
             "Connectors" => r = r.push(pill("Connector views · Ford's page", [0x5d, 0x66, 0x70])),
-            "LocIndex" => r = r.push(pill("Location charts · Ford's page", [0x5d, 0x66, 0x70])),
+            "LocIndex" => r = r.push(pill("Location views · Ford's page", [0x5d, 0x66, 0x70])),
             _ => {}
         }
         col = col.push(
@@ -1145,7 +1145,7 @@ fn search_results<'a>(w: &'a WiringView, s: &'a SearchState) -> Element<'a, Wiri
     let head = row![
         text(format!("Ford's wiring search: “{}”", s.q)).font(style::BOLD),
         horizontal_space(),
-        ghost("‹ The diagrams", Some(WiringMsg::CloseSearch)),
+        ghost("‹ diagrams", Some(WiringMsg::CloseSearch)),
     ]
     .align_y(Alignment::Center);
     let body: Element<'a, WiringMsg> = match &s.results {
@@ -1223,7 +1223,7 @@ fn search_results<'a>(w: &'a WiringView, s: &'a SearchState) -> Element<'a, Wiri
                 col = col.push(
                     row![
                         text(format!("{more} more for other options.")).size(12).style(style::muted),
-                        ghost("Show them", Some(WiringMsg::Only(false)))
+                        ghost("Show", Some(WiringMsg::Only(false)))
                     ]
                     .spacing(6)
                     .align_y(Alignment::Center),
@@ -1339,14 +1339,14 @@ fn page_view<'a>(w: &'a WiringView, at: &'a At) -> Element<'a, WiringMsg> {
     // over the sheet: loading, a problem, or where a connector is
     if let Some(e) = &w.page_error {
         layers = layers.push(
-            container(problem(e, "the diagram", WiringMsg::Retry))
+            container(problem(e, "diagram", WiringMsg::Retry))
                 .padding(40)
                 .center_x(Length::Fill),
         );
     } else if w.page_loading {
         layers = layers.push(
             container(
-                container(text("Loading the diagram…").style(style::muted))
+                container(text("Loading diagram…").style(style::muted))
                     .padding([10, 16])
                     .style(style::floating_card),
             )
@@ -1436,9 +1436,9 @@ fn locations<'a>(w: &'a WiringView, p: &'a Pop) -> Element<'a, WiringMsg> {
     };
     let ford = ghost("Ford's page ›", Some(WiringMsg::Face(p.face.clone())));
     let (main, note, others): (Option<WiringMsg>, String, Vec<&Location>) = match &p.places {
-        None => (None, "Finding where it is…".into(), Vec::new()),
-        Some(Err(e)) => (None, format!("Couldn't find where it is ({})", e.text()), Vec::new()),
-        Some(Ok(list)) if list.is_empty() => (None, "No location view for this one".into(), Vec::new()),
+        None => (None, "Searching…".into(), Vec::new()),
+        Some(Err(e)) => (None, format!("Unable to locate ({})", e.text()), Vec::new()),
+        Some(Ok(list)) if list.is_empty() => (None, "No location view available".into(), Vec::new()),
         Some(Ok(list)) => {
             let first = list.iter().find(|l| fits(l.page)).unwrap_or(&list[0]);
             let label = |l: &Location| {
@@ -1508,13 +1508,13 @@ fn pop_card<'a>(w: &'a WiringView, p: &'a Pop) -> Element<'a, WiringMsg> {
     .spacing(8);
     if !p.face.is_empty() {
         col = col.push(
-            button(text("Connector face (pin view) ›").size(13))
+            button(text("Connector face ›").size(13))
                 .padding([5, 10])
                 .style(style::ghost)
                 .on_press(WiringMsg::Face(p.face.clone())),
         );
     } else if kind == "Connector" {
-        col = col.push(text("No connector face for this one").size(12).style(style::muted));
+        col = col.push(text("Connector face not available").size(12).style(style::muted));
     }
     let f = w.features();
     let fits = |n: u32| {
@@ -1524,17 +1524,17 @@ fn pop_card<'a>(w: &'a WiringView, p: &'a Pop) -> Element<'a, WiringMsg> {
             .is_none_or(|x| wiring::page_applies(x, f))
     };
     match &p.places {
-        None => col = col.push(text("Finding where it is…").size(12).style(style::muted)),
+        None => col = col.push(text("Searching..").size(12).style(style::muted)),
         Some(Err(e)) => {
             col = col.push(
-                text(format!("Couldn't find where it is ({})", e.text()))
+                text(format!("Unable to locate ({})", e.text()))
                     .size(12)
                     .style(style::muted),
             )
         }
-        Some(Ok(list)) if list.is_empty() => col = col.push(text("No location view for this one").size(12).style(style::muted)),
+        Some(Ok(list)) if list.is_empty() => col = col.push(text("No location view available").size(12).style(style::muted)),
         Some(Ok(list)) => {
-            col = col.push(text("Where it is (location views):").size(12).style(style::muted));
+            col = col.push(text("Location view:").size(12).style(style::muted));
             for l in list {
                 let label = format!(
                     "{}{}  (151-{})",

@@ -49,6 +49,7 @@ fn tab_name(t: Tab) -> &'static str {
         Tab::XtimeSite => "xtime",
         Tab::ServiceManual => "service",
         Tab::PtsSite => "pts",
+        Tab::ProDemand => "prodemand",
     }
 }
 
@@ -58,6 +59,7 @@ fn tab_of(s: &str) -> Tab {
         "xtime" => Tab::XtimeSite,
         "service" => Tab::ServiceManual,
         "pts" => Tab::PtsSite,
+        "prodemand" => Tab::ProDemand,
         _ => Tab::XtimeView,
     }
 }

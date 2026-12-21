@@ -5,7 +5,7 @@
 //!              [--then <address> --then-from <host>] [--done-cookie]
 //!              [--hidden --timeout <seconds>] [--settle <seconds>] [--wait-cookie <name>]
 //!
-//! Done once the window is back on `--done-host` (and still there a moment later). For sites that land you somewhere
+//! Done once the window is back on `--done-host` (and still there a moment later; it can list a few hosts, with commas). For sites that land you somewhere
 //! else after signing in: `--then-from` — when a page on that host (or under it) loads, go on to `--then` (`{DOMAIN}`
 //! there: that page's host without its first part). `--done-cookie` — also done once `--done-host` has set a new
 //! cookie (for a site shown inside another page, so the window itself never goes there).
@@ -120,6 +120,11 @@ fn host_of(url: &str) -> String {
         .to_ascii_lowercase()
 }
 
+/// One of `--done-host`'s hosts (it can list a few, with commas: a site served from more than one)
+fn is_done_host(host: &str, done_host: &str) -> bool {
+    done_host.split(',').any(|h| h.trim() == host)
+}
+
 /// Back on the site (not on one of its sign-in pages)
 fn signed_in(url: &str, done_host: &str) -> bool {
     let path = url
@@ -129,7 +134,7 @@ fn signed_in(url: &str, done_host: &str) -> bool {
         .split_once('/')
         .map(|(_, p)| p.to_ascii_lowercase())
         .unwrap_or_default();
-    host_of(url) == done_host
+    is_done_host(&host_of(url), done_host)
         && !["login", "signin", "sign-in", "logon", "account/log"]
             .iter()
             .any(|w| path.contains(w))
@@ -201,7 +206,7 @@ fn done_host_cookies(webview: &wry::WebView, host: &str) -> HashSet<String> {
         .cookies()
         .map(|list| {
             list.iter()
-                .filter(|c| c.domain().is_some_and(|d| cookie_of(d, host)))
+                .filter(|c| c.domain().is_some_and(|d| host.split(',').any(|h| cookie_of(d, h.trim()))))
                 .map(|c| format!("{}={}", c.name(), c.value()))
                 .collect()
         })
@@ -348,11 +353,11 @@ fn main() {
                 if let Some(saved) = logins::get(&scope, &host_of(&url)) {
                     let _ = webview.evaluate_script(&logins::fill_script(&saved));
                 }
-                if host_of(&url) == a.done_host && !path_of(&url).starts_with("/transport") {
+                if is_done_host(&host_of(&url), &a.done_host) && !path_of(&url).starts_with("/transport") {
                     site_loaded = Some(Instant::now());
                 }
                 // hidden, and sent off the site (to its sign-in) or to a sign-in page: show the window, to sign in
-                if hidden && !url.starts_with("about:") && (host_of(&url) != a.done_host || on_signin_page(&url)) {
+                if hidden && !url.starts_with("about:") && (!is_done_host(&host_of(&url), &a.done_host) || on_signin_page(&url)) {
                     hidden = false;
                     log.page("showing the window to sign in at", &url);
                     window.set_visible(true);
@@ -415,7 +420,7 @@ fn main() {
                         let cookies: Vec<SiteCookie> = list
                             .iter()
                             .filter_map(|c| {
-                                let domain = c.domain().map(str::to_string).unwrap_or_else(|| a.done_host.clone());
+                                let domain = c.domain().map(str::to_string).unwrap_or_else(|| a.done_host.split(',').next().unwrap_or_default().trim().to_string());
                                 wanted(&domain, &a.domains).then(|| SiteCookie {
                                     name: c.name().to_string(),
                                     value: c.value().to_string(),

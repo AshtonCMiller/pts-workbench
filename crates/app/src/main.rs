@@ -17,6 +17,7 @@
 //!   ros.rs        your ROs from Xtime (loaded every minute while signed in)
 //!   reports.rs    the Feedback screen: sending bug reports and ideas, their replies (the feedback crate asks)
 //!   account.rs    your ProDealer account, kept up in the background (check-ins, approving a website sign-in)
+//!   prodemand.rs  a non-Ford vehicle's ProDemand tab (crates/prodemand): fluids, specs, labor
 //!   links.rs      workbench:// links from the website; place.rs: a page on a vehicle, to open again
 //!   ui/           the screens: top bar, sidebar, dashboard, workbench, settings; style.rs the colors
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // no console window on Windows
@@ -30,6 +31,7 @@ mod pay;
 mod phone;
 mod place;
 mod print;
+mod prodemand;
 mod profiles;
 mod reports;
 mod ros;

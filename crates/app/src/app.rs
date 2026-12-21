@@ -189,6 +189,8 @@ pub struct App {
     pub xtime: Xtime,
     /// Ford PTS (the Service Manual's tabs), asked with the profile's PTS sign-in
     pub ford: ford::Ford,
+    /// Mitchell 1 ProDemand, with the same sign-ins (crates/prodemand)
+    pub pd: prodemand::ProDemand,
     /// Your ROs are being loaded
     pub ros_loading: bool,
     /// When they last loaded (seconds since 1970)
@@ -508,6 +510,8 @@ pub enum Message {
     Labor(String, ford_ui::LaborMsg),
     /// Something in an RO's Wiring tab
     Wiring(String, ford_ui::WiringMsg),
+    /// A non-Ford vehicle's ProDemand tab (crate::prodemand), by RO
+    Pd(String, crate::prodemand::PdMsg),
     /// One of an open vehicle's document tabs (its RO number, the tab's number): its own messages
     Doc(String, u32, ford_ui::DocTabMsg),
     /// Close a document tab of the vehicle showing (the tab's number)
@@ -727,6 +731,7 @@ impl App {
             .with_log(crate::settings::app_dir().join("manual.log"))
             // the Workshop Manual's contents, kept a week (they're large, and the same for every RO of a vehicle)
             .with_cache(crate::settings::app_dir().join("manual-cache"));
+        let pd = prodemand::ProDemand::new(http.clone());
         // chat's settings, kept from before
         let chat_saved = load_chat_config();
         if let Some(c) = &chat_saved {
@@ -760,6 +765,7 @@ impl App {
             xtime_asked: false,
             xtime,
             ford,
+            pd,
             ros_loading: false,
             ros_loaded_at: None,
             ros_error: None,
@@ -975,7 +981,10 @@ impl App {
     }
 
     pub fn signed_in(&self, site: Site) -> bool {
-        self.http.has_cookies(&site.check_url())
+        match site {
+            Site::ProDemand => self.pd.signed_in(),
+            _ => self.http.has_cookies(&site.check_url()),
+        }
     }
 
     /// Brings a card up over everything (or swaps the one that's up)
@@ -1114,9 +1123,14 @@ impl App {
         self.profiles.active().kind == Some(crate::profiles::Kind::Quick)
     }
 
-    /// A vehicle's tabs, for this profile's kind
-    pub fn vehicle_tabs(&self) -> &'static [Tab] {
-        if self.quick() { &Tab::QUICK } else { &Tab::ALL }
+    /// A vehicle's tabs, for this profile's kind; a non-Ford's also ProDemand (after the Xtime tabs)
+    pub fn vehicle_tabs(&self, ws: &Workspace) -> Vec<Tab> {
+        let mut tabs = if self.quick() { Tab::QUICK.to_vec() } else { Tab::ALL.to_vec() };
+        if !ws.is_ford() {
+            let at = tabs.iter().position(|t| *t == Tab::XtimeSite).map(|i| i + 1).unwrap_or(tabs.len());
+            tabs.insert(at, Tab::ProDemand);
+        }
+        tabs
     }
 
     /// The Service Manual's tabs, for this profile's kind (a Quick Lane's: no wiring)
@@ -1444,6 +1458,13 @@ impl App {
                 if let Some(ws) = self.workspace_mut() {
                     ws.tab = t;
                 }
+                if t == Tab::ProDemand {
+                    let pd = self.pd.clone();
+                    if let Some(ws) = self.workspace_mut() {
+                        let ro = ws.ro.ro.clone();
+                        return ws.pd.load(&pd).map(move |m| Message::Pd(ro.clone(), m));
+                    }
+                }
                 if t == Tab::XtimeView {
                     if let Some(ro) = self.selected.clone() {
                         return self.load_view(&ro, false);
@@ -1542,6 +1563,24 @@ impl App {
                 }];
                 for out in outs {
                     tasks.push(self.ford_out(&ro, out));
+                }
+                return Task::batch(tasks);
+            }
+            Message::Pd(ro, msg) => {
+                let pd = self.pd.clone();
+                let Some(ws) = self.open.iter_mut().find(|w| w.ro.ro == ro) else {
+                    return Task::none();
+                };
+                let (task, outs) = ws.pd.update(msg, &pd);
+                let mut tasks = vec![{
+                    let ro = ro.clone();
+                    task.map(move |m| Message::Pd(ro.clone(), m))
+                }];
+                for out in outs {
+                    match out {
+                        crate::prodemand::PdOut::SignIn => tasks.push(Task::done(Message::SignIn(Site::ProDemand))),
+                        crate::prodemand::PdOut::Remember(vin, v) => crate::prodemand::keep(&vin, &v),
+                    }
                 }
                 return Task::batch(tasks);
             }
@@ -2650,6 +2689,18 @@ impl App {
                     self.ros_error = None;
                     self.xtime.reset();
                     return Task::batch([Task::done(Message::LoadRos), Task::done(Message::RefreshView)]);
+                }
+                // signed in to ProDemand: its tabs try again (the one showing now)
+                if site == Site::ProDemand && self.signed_in(Site::ProDemand) {
+                    for ws in &mut self.open {
+                        ws.pd.signed_in();
+                    }
+                    let pd = self.pd.clone();
+                    if let Some(ws) = self.workspace_mut().filter(|w| w.tab == Tab::ProDemand) {
+                        let ro = ws.ro.ro.clone();
+                        return ws.pd.load(&pd).map(move |m| Message::Pd(ro.clone(), m));
+                    }
+                    return Task::none();
                 }
                 // signed in to PTS: the Service Manual tab showing tries again (and the welcome screen looks again)
                 if site == Site::Ford && self.signed_in(Site::Ford) {

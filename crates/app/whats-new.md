@@ -8,6 +8,24 @@
   leave older ones here.
 -->
 
+## v0.6.1
+
+# Improvements
+- Your **ProDealer account** is set up for you in the background (nothing to do). To sign in on
+  **prodealer.works**, approve the code it shows: its button opens Workbench on it, or type it in Settings › Linked
+  accounts. Your flagged hours for this pay period and the last go to your store's admins.
+- Vehicles that aren't Fords get a **ProDemand** tab: fluid capacities, common specs (torques and more) and labor
+  times, with your own ProDemand login (Settings › Linked accounts). It finds the vehicle from the RO and asks once
+  when it can't tell (usually the trim).
+- A **bug report** sent from a vehicle now includes its RO and the page you were on (never the VIN), so it can be
+  opened right there to see what went wrong.
+  
+# Bug Fixes
+- Fixed the Workshop Manual not opening after signing in to PTS (Ford moved the manual's contents to its document
+  server, which needs its own sign-on).
+- Fixed updating on launch sometimes stopping part-way, so the app then asked you to "Restart to update" right after
+  opening. (This update installs once more the old way so the fix can take effect.)
+
 ## v0.6.0
 
 # Improvements

@@ -65,7 +65,7 @@ pub(super) fn dealership(app: &App) -> Element<'_, Message> {
 pub(super) fn employee(app: &App) -> Element<'_, Message> {
     field(
         "Employee number",
-        "XTime employee number. Used for personalizing your experience.",
+        "Your Xtime employee number: your name and ROs are found with it.",
         &app.draft.employee_number,
         Field::EmployeeNumber,
     )
@@ -110,7 +110,7 @@ pub(super) fn sync(app: &App) -> Element<'_, Message> {
         .spacing(8)
         .align_y(Alignment::Center),
         text(format!(
-            "{} · Encrypted on this computer.",
+            "{} · Encrypted on this computer with your store ID and employee number; never VINs or customer details.",
             app.sync.describe(crate::timecard::now_ms())
         ))
         .size(12)
@@ -153,7 +153,7 @@ fn appearance(app: &App) -> Element<'_, Message> {
     let theme_part = column![
         themes,
         text(match theme {
-            ThemeChoice::Auto => "Follows windows color theme.",
+            ThemeChoice::Auto => "Follows Windows: light or dark as it is, changing when it does.",
             ThemeChoice::Light => "Always light.",
             ThemeChoice::Dark => "Always dark.",
         })
@@ -178,18 +178,18 @@ fn appearance(app: &App) -> Element<'_, Message> {
         choice(
             Graphics::Standard,
             "Standard",
-            "GPU-Accelerated. Higher performance, but can have issues on some lower-end devices."
+            "Draws with the graphics card: smooth, and easy on the computer."
         ),
         choice(
             Graphics::Compatible,
             "Compatible",
-            "CPU Rendering. Slower, but more reliable. Recommended if graphical artifacting is present."
+            "Draws without the graphics card: a little slower, but never flickers. Pick it if the whole window flickers."
         ),
     ]
     .spacing(6);
     if graphics != app.started_graphics {
         graphics_part = graphics_part.push(
-            text("Changes are applied at next start.")
+            text("Changes the next time Workbench starts: close it and open it again.")
                 .size(12)
                 .font(style::BOLD),
         );
@@ -202,7 +202,7 @@ fn appearance(app: &App) -> Element<'_, Message> {
         section("Graphics", Some("How the window is drawn."), graphics_part),
         section(
             "Welcome screen",
-            Some("At-A-Glance view. Will check your computer for available updates to ford software."),
+            Some("Greets you, shows today at a glance, and checks IDS, FDRS and VCI Software for updates."),
             welcome
         ),
     ]
@@ -225,6 +225,7 @@ fn accounts(app: &App) -> Element<'_, Message> {
         };
         let about = match site {
             Site::Xtime => "Your ROs, Xtime's dashboard and each RO's Xtime View.",
+            Site::ProDemand => "Fluids, specs and labor times for vehicles that aren't Fords (your own ProDemand login).",
             _ => "The Service Manual, OASIS, bulletins, wiring and Diagnostics.",
         };
         list = list.push(
@@ -253,11 +254,11 @@ fn accounts(app: &App) -> Element<'_, Message> {
     }
     column![
         prodealer(app),
-        text("Workbench attempts to login in the background.")
+        text("Workbench signs in to these for you, with this profile's own sign-ins.")
             .size(13)
             .style(style::muted),
         list,
-        text("Signing in opens Xtime's or Ford's own sign-in page in a small window.")
+        text("Signing in opens Xtime's or Ford's own sign-in page in a small window. Passwords stay with Windows' own password store, never in Workbench's files.")
             .size(12)
             .style(style::muted),
     ]
@@ -271,9 +272,9 @@ fn prodealer(app: &App) -> Element<'_, Message> {
     let (state, color) = match (&a.answer, &a.error) {
         (Some(ans), _) if !ans.trusted => (format!("{} · waiting to be trusted", ans.role_label()), [0xb4, 0x53, 0x09]),
         (Some(ans), _) => (ans.role_label().to_string(), [0x15, 0x80, 0x3d]),
-        (None, Some(_)) => ("Server Unreachable".to_string(), [0x6b, 0x72, 0x80]),
+        (None, Some(_)) => ("Couldn't reach it".to_string(), [0x6b, 0x72, 0x80]),
         (None, None) if a.checking => ("Checking…".to_string(), [0x1a, 0x5f, 0xb4]),
-        (None, None) => ("Not checked in".to_string(), [0x6b, 0x72, 0x80]),
+        (None, None) => ("Not checked in yet".to_string(), [0x6b, 0x72, 0x80]),
     };
     let ready = feedback::account::tidy_code(&a.code).is_some() && !a.approving;
     let mut c = column![
@@ -288,11 +289,13 @@ fn prodealer(app: &App) -> Element<'_, Message> {
         ]
         .spacing(8)
         .align_y(Alignment::Center),
-        text("Unique identifier used to associate data from this computer to you directly.\nPrimarily used for the purposes of Dispatching tickets.")
+        text("Made for you from your store ID and employee number, and kept up in the background. It sends this \
+              computer's name, Workbench's version and your flagged hours for this pay period and the last to your \
+              store's admins. Never VINs or customer details.")
         .size(12)
         .style(style::muted),
         row![
-            text_input("Login Code", &a.code)
+            text_input("Code from prodealer.works (K7QM-4XPA)", &a.code)
                 .on_input(Message::AccountCode)
                 .on_submit(Message::AccountApprove)
                 .padding([6, 10])
@@ -337,7 +340,7 @@ fn channel_choices(app: &App) -> Vec<ChannelChoice> {
         },
         ChannelChoice {
             id: ANY_BETA.into(),
-            label: "Newest Beta".into(),
+            label: "Newest beta (any channel)".into(),
         },
     ];
     let listed: &[Channel] = match &app.channels {
@@ -354,7 +357,7 @@ fn channel_choices(app: &App) -> Vec<ChannelChoice> {
     if !out.iter().any(|c| &c.id == mine) {
         out.push(ChannelChoice {
             id: mine.clone(),
-            label: format!("{mine} beta · not available."),
+            label: format!("{mine} beta (no longer offered)"),
         });
     }
     out
@@ -440,12 +443,12 @@ fn about(app: &App) -> Element<'_, Message> {
         container(version).padding(16).width(Length::Fill).style(style::panel),
         section(
             "Update channel",
-            Some("Try the newest features before they're ready, or keep the most stable build."),
+            Some("Which versions this computer updates to (the same for every profile here)."),
             channel,
         ),
         section(
             "Admin mode",
-            Some("Gives special superpowers to the people that need it."),
+            Some("For whoever looks after Workbench here: resetting a forgotten PIN, deleting a profile."),
             admin(app),
         ),
     ]
@@ -460,7 +463,7 @@ fn admin(app: &App) -> Element<'_, Message> {
     let mut c = column![
         row![
             text(if a.unlocked {
-                "On: Remember, with great power comes great responsibility."
+                "On: Profiles can reset a PIN or delete a profile"
             } else {
                 "Off"
             })
@@ -481,7 +484,7 @@ fn admin(app: &App) -> Element<'_, Message> {
     if a.asking && !a.unlocked {
         c = c.push(
             row![
-                text_input("Administrative Password", &a.key)
+                text_input("The Feedback password", &a.key)
                     .id(admin_field_id())
                     .secure(true)
                     .on_input(Message::AdminKey)
@@ -501,7 +504,7 @@ fn admin(app: &App) -> Element<'_, Message> {
             .align_y(Alignment::Center),
         );
         c = c.push(
-            text("Authenticated with backend server. Admin mode stays on until it's switched off, the profile's switched or Workbench closes.")
+            text("It's checked with the feedback server. Admin mode stays on until it's switched off, the profile's switched or Workbench closes.")
                 .size(12)
                 .style(style::muted),
         );

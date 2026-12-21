@@ -414,7 +414,7 @@ fn report_item<'a>(r: &'a Reports, x: &'a Report) -> Element<'a, Message> {
                 .padding([5, 10])
                 .style(style::ghost)
                 .on_press(msg(ReportMsg::SaveReply(id))),
-            button(text("Go there").size(13))
+            button(text("Open").size(13))
                 .padding([5, 10])
                 .style(style::ghost)
                 .on_press_maybe(

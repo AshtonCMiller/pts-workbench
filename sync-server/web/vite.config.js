@@ -21,7 +21,7 @@ export default defineConfig({
         rmSync(`${out}/assets`, { recursive: true, force: true });
       },
     },
-  ],
+  ],'
   build: {
     outDir: out,
     emptyOutDir: false,

@@ -71,6 +71,7 @@ fn tab_kind(t: Tab) -> &'static str {
         Tab::XtimeSite => "xtime",
         Tab::ServiceManual => "service",
         Tab::PtsSite => "pts",
+        Tab::ProDemand => "prodemand",
     }
 }
 
@@ -120,6 +121,7 @@ fn read_entry(e: &Value) -> Option<SavedVehicle> {
             "service" => Tab::ServiceManual,
             "xtime" => Tab::XtimeSite,
             "pts" => Tab::PtsSite,
+            "prodemand" => Tab::ProDemand,
             "maint" => Tab::Maintenance,
             _ => Tab::XtimeView,
         };

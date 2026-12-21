@@ -494,14 +494,29 @@ pub fn b64_decode(s: &str) -> Option<Vec<u8>> {
 /// The settings from what the chat token says about you (dealer code and username); none when it doesn't say
 pub fn config_from_claims(claims: &Value, store_id: &str) -> Option<ChatConfig> {
     let map = claims.as_object()?;
-    let pick = |names: &[&str]| {
-        names.iter().find_map(|n| {
-            map.iter()
-                .find(|(k, v)| k.eq_ignore_ascii_case(n) && !v.is_null() && v.as_str() != Some(""))
-                .map(|(_, v)| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))
-        })
+    // a claim by any of these names: at the top, or one level down (a "user" or "context" object); a list of one
+    // taken as its one value
+    let one = |v: &Value| -> Option<String> {
+        match v {
+            Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+            Value::Number(n) => Some(n.to_string()),
+            Value::Array(a) if a.len() == 1 => match &a[0] {
+                Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+                Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            },
+            _ => None,
+        }
     };
-    let dealer = pick(&["dealerCode", "dealer_code", "dealer", "dlrCode"])?;
+    let pick = |names: &[&str]| {
+        let at = |m: &serde_json::Map<String, Value>| {
+            names
+                .iter()
+                .find_map(|n| m.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).and_then(|(_, v)| one(v)))
+        };
+        at(map).or_else(|| map.values().filter_map(Value::as_object).find_map(at))
+    };
+    let dealer = pick(&["dealerCode", "dealer_code", "dealer", "dlrCode", "dealerCodes"])?;
     let user = pick(&["userName", "username", "preferred_username", "user", "sub"])?;
     if user.chars().all(|c| c.is_ascii_digit()) {
         return None; // a number, not a username
@@ -672,13 +687,27 @@ impl Xtime {
 
     /// The token and the settings (from the token's claims when none were saved)
     async fn chat_setup(&self, store: &str) -> Result<(String, ChatConfig)> {
-        let token = self.chat_token(false).await?;
+        let mut token = self.chat_token(false).await?;
         if let Some(c) = self.chat_config().filter(|c| !c.dealer_code.is_empty() && !c.user_name.is_empty()) {
             return Ok((token, c));
         }
-        let c = jwt_claims(&token)
-            .and_then(|cl| config_from_claims(&cl, store.trim()))
-            .ok_or_else(|| Error::Format("Xtime's chat settings aren't known yet (sign in to Xtime again)".into()))?;
+        let mut found = jwt_claims(&token).and_then(|cl| config_from_claims(&cl, store.trim()));
+        // A token from just after signing in can be one from before Xtime knew the store (it says less): a new one,
+        // once, rather than keeping that one until it runs out
+        if found.is_none() {
+            token = self.chat_token(true).await?;
+            found = jwt_claims(&token).and_then(|cl| config_from_claims(&cl, store.trim()));
+        }
+        let Some(c) = found else {
+            // (what the token does say, by name only, so it can be told what's missing)
+            let names = jwt_claims(&token)
+                .and_then(|cl| cl.as_object().map(|m| m.keys().cloned().collect::<Vec<_>>().join(", ")))
+                .unwrap_or_default();
+            self.chat.lock().expect("chat lock").token = None;
+            return Err(Error::Format(format!(
+                "Xtime's chat settings aren't known yet: sign in to Xtime again (its sign-in says only: {names})"
+            )));
+        };
         self.set_chat_config(c.clone());
         Ok((token, c))
     }
@@ -1180,6 +1209,11 @@ mod tests {
         assert!(token_expired(token));
         assert_eq!(c.gateway(), "https://chatgateway.xtime.com/");
         assert!(config_from_claims(&json!({ "dealerCode": "F1", "sub": "12345" }), "1").is_none());
+        // one level down, or a list of one
+        let c = config_from_claims(&json!({ "user": { "dealerCode": "F2", "userName": "jdoe" } }), "1").unwrap();
+        assert_eq!((c.dealer_code.as_str(), c.user_name.as_str()), ("F2", "jdoe"));
+        assert!(config_from_claims(&json!({ "dealerCodes": ["F3"], "preferred_username": "x" }), "1").is_some());
+        assert!(config_from_claims(&json!({ "dealerCodes": ["F3", "F4"], "preferred_username": "x" }), "1").is_none());
         let saved: ChatConfig =
             serde_json::from_str(r#"{"dealerCode":"F1","userName":"amiller","env":"","chatgatewayUrl":"","storeId":"3590"}"#).unwrap();
         assert_eq!(saved.user_name, "amiller");

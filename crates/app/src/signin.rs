@@ -10,15 +10,18 @@ use workbench_net::{SiteCookie, Url};
 pub enum Site {
     Xtime,
     Ford,
+    /// Mitchell 1 ProDemand (crates/prodemand): a non-Ford vehicle's fluids, specs and labor
+    ProDemand,
 }
 
 impl Site {
-    pub const ALL: [Site; 2] = [Site::Xtime, Site::Ford];
+    pub const ALL: [Site; 3] = [Site::Xtime, Site::Ford, Site::ProDemand];
 
     pub fn name(self) -> &'static str {
         match self {
             Site::Xtime => "Xtime",
             Site::Ford => "Ford PTS",
+            Site::ProDemand => "ProDemand",
         }
     }
 
@@ -26,13 +29,16 @@ impl Site {
         match self {
             Site::Xtime => xtime::signin::START,
             Site::Ford => ford::signin::START,
+            Site::ProDemand => prodemand::SIGNIN_START,
         }
     }
 
-    fn done_host(self) -> &'static str {
+    fn done_host(self) -> String {
         match self {
-            Site::Xtime => xtime::signin::DONE_HOST,
-            Site::Ford => ford::signin::DONE_HOST,
+            Site::Xtime => xtime::signin::DONE_HOST.into(),
+            Site::Ford => ford::signin::DONE_HOST.into(),
+            // (ProDemand is served from more than one host)
+            Site::ProDemand => prodemand::DONE_HOSTS.join(","),
         }
     }
 
@@ -40,6 +46,7 @@ impl Site {
         match self {
             Site::Xtime => xtime::signin::COOKIE_DOMAINS,
             Site::Ford => ford::signin::COOKIE_DOMAINS,
+            Site::ProDemand => prodemand::COOKIE_DOMAINS,
         }
     }
 
@@ -53,13 +60,16 @@ impl Site {
                 xtime::signin::LANDING.into(),
                 "--done-cookie".into(),
             ],
-            Site::Ford => vec![],
+            Site::Ford | Site::ProDemand => vec![],
         }
     }
 
     /// An address on the site, to tell whether there's a sign-in for it
     pub fn check_url(self) -> Url {
-        Url::parse(self.start()).expect("sign-in address")
+        match self {
+            Site::ProDemand => Url::parse("https://www1.prodemand.com/").expect("ProDemand's address"),
+            _ => Url::parse(self.start()).expect("sign-in address"),
+        }
     }
 }
 
@@ -112,7 +122,7 @@ pub async fn run(site: Site, web_dir: PathBuf, store: String) -> Outcome {
         "--start".into(),
         site.start().to_string(),
         "--done-host".into(),
-        site.done_host().to_string(),
+        site.done_host(),
         "--domains".into(),
         site.cookie_domains().join(","),
         "--data-dir".into(),
@@ -135,7 +145,7 @@ pub async fn set_up_pts(vin: String, web_dir: PathBuf) -> Outcome {
         "--start".into(),
         PTS_VEHICLE.replace("{VIN}", &encode(vin.trim())),
         "--done-host".into(),
-        Site::Ford.done_host().to_string(),
+        Site::Ford.done_host(),
         "--domains".into(),
         Site::Ford.cookie_domains().join(","),
         "--data-dir".into(),

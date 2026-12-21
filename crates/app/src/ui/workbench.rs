@@ -31,7 +31,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
 
     // the tab strips show the vehicle's tabs as they are now (their highlight slides right away)
     // (a Quick Lane profile's start with Maintenance)
-    let vehicle_tabs = app.vehicle_tabs();
+    let vehicle_tabs = app.vehicle_tabs(ws);
     let main_tabs = anim::tabs(
         vehicle_tabs.iter().position(|t| *t == ws.tab).unwrap_or(0),
         vehicle_tabs
@@ -161,6 +161,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Tab::Maintenance => maintenance(ws),
         // the websites themselves (crates/webpane: a web view over this room)
         Tab::XtimeSite | Tab::PtsSite => site(app, tab, &ws.ro.ro),
+        // a non-Ford's fluids, specs and labor (Mitchell 1 ProDemand)
+        Tab::ProDemand => super::prodemand::view(ws),
     };
     page.push(anim::page(content, app.inner.phase)).into()
 }
