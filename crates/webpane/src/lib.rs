@@ -29,6 +29,8 @@ use workbench_net::SiteCookie;
 #[path = "../../signin/src/logins.rs"]
 mod logins;
 
+pub mod capture;
+
 #[cfg(windows)]
 mod win;
 
@@ -187,6 +189,25 @@ pub fn reload(page: String) -> Task<()> {
             win::reload(&page);
             #[cfg(not(windows))]
             let _ = page;
+        })
+    })
+}
+
+/// Starts recording a page's requests to its own servers (`keep_hosts`) into a HAR file (crate::capture: secrets
+/// taken out), or (`to` none) stops it. Answers how many requests were recorded (when stopping), or why it couldn't.
+pub fn record(page: String, to: Option<PathBuf>, keep_hosts: Vec<String>) -> Task<Result<usize, String>> {
+    window::get_latest().and_then(move |id| {
+        let (page, to, hosts) = (page.clone(), to.clone(), keep_hosts.clone());
+        window::run_with_handle(id, move |_| {
+            #[cfg(windows)]
+            {
+                win::record(&page, to, &hosts)
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (page, to, hosts);
+                Err("Recording works on Windows (where the pages show).".to_string())
+            }
         })
     })
 }

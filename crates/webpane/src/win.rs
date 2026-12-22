@@ -21,6 +21,109 @@ thread_local! {
     static TYPED: RefCell<logins::Typed> = RefCell::new(logins::Typed::default());
     /// Whose saved logins (the app's profile)
     static SCOPE: RefCell<String> = const { RefCell::new(String::new()) };
+    /// The pages whose requests are being recorded (crate::capture)
+    static RECORDINGS: RefCell<HashMap<String, Recording>> = RefCell::new(HashMap::new());
+    /// Recordings stopped because their page closed: how many requests (told when the app stops them)
+    static STOPPED: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::new());
+}
+
+/// A page being recorded: what's heard, and the DevTools events listened to (let go of when it stops)
+struct Recording {
+    rec: std::rc::Rc<RefCell<crate::capture::Recorder>>,
+    core: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    hooks: Vec<(
+        webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DevToolsProtocolEventReceiver,
+        ::windows::Win32::System::WinRT::EventRegistrationToken,
+    )>,
+}
+
+impl Recording {
+    fn stop(self) -> usize {
+        use ::windows::core::HSTRING;
+        use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+        // SAFETY: COM calls on the window's own thread, on a web view that's open (or was: then they just fail)
+        unsafe {
+            for (receiver, token) in self.hooks {
+                let _ = receiver.remove_DevToolsProtocolEventReceived(token);
+            }
+            let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+            let _ = self.core.CallDevToolsProtocolMethod(&HSTRING::from("Network.disable"), &HSTRING::from("{}"), &done);
+        }
+        let rec = self.rec.borrow();
+        rec.write();
+        rec.count()
+    }
+}
+
+/// Starts recording a page's requests into `to` (crate::capture), or (`to` none) stops: how many were recorded
+pub fn record(id: &str, to: Option<std::path::PathBuf>, hosts: &[String]) -> Result<usize, String> {
+    use ::windows::core::{HSTRING, PWSTR};
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler};
+    use wry::WebViewExtWindows;
+
+    // (whatever was recording this page stops first)
+    let was = RECORDINGS.with(|r| r.borrow_mut().remove(id));
+    let closed = STOPPED.with(|s| s.borrow_mut().remove(id));
+    let count = was.map(Recording::stop).or(closed).unwrap_or(0);
+    let Some(file) = to else { return Ok(count) };
+
+    let core = PAGES.with(|pages| {
+        let pages = pages.try_borrow().map_err(|_| "The page is busy".to_string())?;
+        let v = pages.get(id).ok_or("The page isn't open")?;
+        // SAFETY: COM call on the window's own thread, on a web view that's open
+        unsafe { v.controller().CoreWebView2().map_err(|e| e.to_string()) }
+    })?;
+    let keep: Vec<&str> = hosts.iter().map(String::as_str).collect();
+    let rec = std::rc::Rc::new(RefCell::new(crate::capture::Recorder::new(file, &keep)));
+    let mut hooks = Vec::new();
+    for event in ["Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFinished", "Network.loadingFailed"] {
+        let (rec2, core2) = (rec.clone(), core.clone());
+        let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut raw = PWSTR::null();
+            // SAFETY: WebView2 hands over the text (freed by take_pwstr)
+            unsafe { args.ParameterObjectAsJson(&mut raw)? };
+            let text = webview2_com::take_pwstr(raw);
+            let Ok(params) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()) };
+            let finished = rec2.borrow_mut().event(event, &params);
+            // finished: its body asked for
+            if let Some(request) = finished {
+                let rec3 = rec2.clone();
+                let asked = serde_json::json!({ "requestId": request }).to_string();
+                let got = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {
+                    let body = result.ok().and_then(|_| serde_json::from_str::<serde_json::Value>(&json).ok()).map(|v| {
+                        let b = v["body"].as_str().unwrap_or("").to_string();
+                        if v["base64Encoded"].as_bool() == Some(true) { format!("[binary, {} characters of base64]", b.len()) } else { b }
+                    });
+                    rec3.borrow_mut().body(&request, body);
+                    // (saved as it goes: nothing's lost if the app's closed mid-way)
+                    rec3.borrow().write();
+                    Ok(())
+                }));
+                // SAFETY: on the window's own thread (where WebView2 calls back)
+                unsafe {
+                    let _ = core2.CallDevToolsProtocolMethod(&HSTRING::from("Network.getResponseBody"), &HSTRING::from(asked), &got);
+                }
+            }
+            Ok(())
+        }));
+        // SAFETY: COM calls on the window's own thread, on a web view that's open
+        unsafe {
+            let receiver = core.GetDevToolsProtocolEventReceiver(&HSTRING::from(event)).map_err(|e| e.to_string())?;
+            let mut token = ::windows::Win32::System::WinRT::EventRegistrationToken::default();
+            receiver.add_DevToolsProtocolEventReceived(&handler, &mut token).map_err(|e| e.to_string())?;
+            hooks.push((receiver, token));
+        }
+    }
+    // SAFETY: as above
+    unsafe {
+        let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+        core.CallDevToolsProtocolMethod(&HSTRING::from("Network.enable"), &HSTRING::from("{}"), &done)
+            .map_err(|e| e.to_string())?;
+    }
+    rec.borrow().write();
+    RECORDINGS.with(|r| r.borrow_mut().insert(id.to_string(), Recording { rec, core, hooks }));
+    Ok(0)
 }
 
 fn rect(r: Rectangle) -> wry::Rect {
@@ -158,6 +261,10 @@ pub fn close(ids: &[String]) {
     PAGES.with(|pages| {
         if let Ok(mut pages) = pages.try_borrow_mut() {
             for id in ids {
+                if let Some(r) = RECORDINGS.with(|r| r.borrow_mut().remove(id)) {
+                    let n = r.stop();
+                    STOPPED.with(|s| s.borrow_mut().insert(id.clone(), n));
+                }
                 // (dropped: its web view closes; the keyboard the app's first)
                 if let Some(v) = pages.get(id) {
                     let _ = v.focus_parent();
@@ -170,6 +277,10 @@ pub fn close(ids: &[String]) {
 
 /// Every page closed, and their profile let go of (another profile's pages open with its own)
 pub fn close_all() {
+    for (id, r) in RECORDINGS.with(|r| std::mem::take(&mut *r.borrow_mut())) {
+        let n = r.stop();
+        STOPPED.with(|s| s.borrow_mut().insert(id, n));
+    }
     PAGES.with(|pages| {
         if let Ok(mut pages) = pages.try_borrow_mut() {
             for v in pages.values() {

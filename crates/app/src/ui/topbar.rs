@@ -1,4 +1,4 @@
-//! The top bar: getting around (Xtime / Workbench / Diagnostics, Chat, Settings), and whose profile it is. (My ROs
+//! The top bar: getting around (Xtime / Workbench / CDK / Diagnostics, Chat, Settings), and whose profile it is. (My ROs
 //! opens with the button beside the sidebar: sidebar.rs `handle`.)
 //! What's going on is in the bottom bar.
 
@@ -28,7 +28,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
         "Diagnostics".to_string()
     };
     // (a Quick Lane profile has no Diagnostics)
-    let mut items: Vec<Element<'_, Message>> = vec![mode("Xtime".into(), Mode::Xtime).into(), mode(workbench, Mode::Workbench).into()];
+    let mut items: Vec<Element<'_, Message>> = vec![
+        mode("Xtime".into(), Mode::Xtime).into(),
+        mode(workbench, Mode::Workbench).into(),
+        mode("CDK".into(), Mode::Cdk).into(),
+    ];
     if !app.quick() {
         items.push(mode(diagnostics, Mode::Diagnostics).into());
     }
@@ -36,7 +40,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
         match app.mode {
             Mode::Xtime => 0,
             Mode::Workbench => 1,
-            Mode::Diagnostics => 2,
+            Mode::Cdk => 2,
+            Mode::Diagnostics => 3,
         },
         items,
     );

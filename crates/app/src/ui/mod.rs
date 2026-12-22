@@ -20,6 +20,7 @@
 pub use ui_kit::{anim, pill, style};
 
 mod bottombar;
+mod cdk;
 mod feedback;
 pub mod lines;
 mod notes;
@@ -52,6 +53,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
                 // your ROs as Xtime's dashboard has them (crates/xtime-ui)
                 Mode::Xtime => anim::page(xtime_page(app), phase).into(),
                 Mode::Workbench => anim::page(workbench::view(app), phase).into(),
+                // CDK's own Electronic Time Clock page (ui/cdk.rs)
+                Mode::Cdk => anim::page(cdk::view(app), phase).into(),
                 Mode::Diagnostics => anim::page(diag_ui::view(&app.diag, app.diag_ro()).map(Message::Vci), phase).into(),
             };
             // My ROs and Chat slide in and out of their sides (My ROs' button right beside it, moving with it)

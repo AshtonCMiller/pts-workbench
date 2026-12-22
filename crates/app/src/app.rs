@@ -22,6 +22,8 @@ use crate::workspace::{ManualTab, Tab, Workspace};
 pub enum Mode {
     Xtime,
     Workbench,
+    /// CDK (Unify): its Electronic Time Clock, CDK's own page inside the app (signed in there, with your own login)
+    Cdk,
     Diagnostics,
 }
 
@@ -254,6 +256,10 @@ pub struct App {
     /// The page whose picture is being taken before it's hidden (it's still on top of everything until then)
     pane_hiding: Option<String>,
     pub pane_error: Option<String>,
+    /// The CDK page's requests being recorded for review (crate::webpane::capture): into this file, since then
+    pub cdk_recording: Option<(std::path::PathBuf, std::time::Instant)>,
+    /// The last recording: its file and how many requests it holds, or why it couldn't record
+    pub cdk_recorded: Option<Result<(std::path::PathBuf, usize), String>>,
     /// The picture of the page a card's covering (its name, the picture)
     pub pane_picture: Option<(String, iced::widget::image::Handle)>,
     /// How the window's drawn this time (a change in Settings is from the next start)
@@ -392,6 +398,13 @@ fn save_chat_config(c: &xtime::chat::ChatConfig) -> std::io::Result<()> {
 /// Xtime's own pages and PTS's, shown inside the app (crates/webpane)
 const XTIME_SITE: &str = "https://www.inspect.app.coxautoinc.com/";
 const XTIME_RO_PAGE: &str = "https://www.inspect.app.coxautoinc.com/RepairOrder/Details/{RO}";
+/// CDK Unify, opened on its Electronic Time Clock workflow: the address Unify itself shows for it (its last part is
+/// `{"id":"F138826","url":"https://driveworkflowmenu.connectcdk.com/accounting/etc/"}` in base64)
+pub const CDK_TIME_CLOCK: &str = "https://app-unify.app.connectcdk.com/unify/wview/P100262/F138826/N/bdpeyJpZCI6IkYxMzg4MjYiLCJ1cmwiOiJodHRwczovL2RyaXZld29ya2Zsb3dtZW51LmNvbm5lY3RjZGsuY29tL2FjY291bnRpbmcvZXRjLyJ9";
+/// The CDK page's name among the pages inside the app
+pub const CDK_PANE: &str = "cdk-time-clock";
+/// How long a recording of the CDK page runs before it stops by itself
+pub const CDK_RECORD_FOR: std::time::Duration = std::time::Duration::from_secs(20 * 60);
 const PTS_VEHICLE_PAGE: &str = "https://www.fordtechservice.dealerconnection.com/transport?link=704&params={VIN}";
 /// PTS's Vehicle History (Diagnostics › Vehicle History): every PTS / FDRS session recorded for the VIN
 const VEHICLE_HISTORY_PAGE: &str = "https://www.fordtechservice.dealerconnection.com/Diagnostics/EventsDisplay?vin={VIN}";
@@ -474,6 +487,16 @@ pub enum Message {
     /// A click in the app (not the page showing): the keyboard back to the app
     PaneLeft,
     ReloadPane,
+    /// The CDK page opened again on the Time Clock (wherever it was taken)
+    CdkTimeClock,
+    /// Recording the CDK page's requests for review: started (true) or stopped
+    CdkRecord(bool),
+    /// Recording started or stopped (how many requests recorded), or why it couldn't
+    CdkRecorded(bool, Result<usize, String>),
+    /// The folder the recordings are in, opened
+    CdkShowRecording,
+    /// A second of recording gone by (its time shown; stopped by itself after CDK_RECORD_FOR)
+    CdkRecordTick,
     /// The Xtime page: Xtime's own dashboard (the website), or the app's
     XtimeSite(bool),
     SetManualTab(ManualTab),
@@ -805,6 +828,8 @@ impl App {
             diag_menu: false,
             pane_hiding: None,
             pane_error: None,
+            cdk_recording: None,
+            cdk_recorded: None,
             pane_picture: None,
             started_graphics,
             dispatch: Vec::new(),
@@ -929,6 +954,7 @@ impl App {
         match (&self.screen, self.mode, self.workspace()) {
             (_, Mode::Xtime, _) => "Xtime".into(),
             (_, Mode::Diagnostics, _) => "Diagnostics".into(),
+            (_, Mode::Cdk, _) => "CDK › Electronic Time Clock".into(),
             (_, Mode::Workbench, None) => "Workbench".into(),
             (_, Mode::Workbench, Some(ws)) => match ws.tab {
                 Tab::ServiceManual => format!("Workbench › Service Manual › {}", ws.manual.label()),
@@ -1238,6 +1264,8 @@ impl App {
         }
         let (url, id) = match self.mode {
             Mode::Xtime if self.settings.xtime_site => (XTIME_SITE.to_string(), "xtime-dashboard".to_string()),
+            // (the sign-in is CDK's own, in the page: it stays signed in, in the pages' profile)
+            Mode::Cdk => (CDK_TIME_CLOCK.to_string(), CDK_PANE.to_string()),
             Mode::Workbench => {
                 let ws = self.workspace()?;
                 match ws.tab {
@@ -1444,6 +1472,61 @@ impl App {
                 }
             }
             Message::PaneLeft => return quiet(webpane::focus_app()),
+            Message::CdkTimeClock => {
+                // closed, then opened again at its address, in the same place
+                let (Some(page), Some(at)) = (self.wanted_pane(), self.pane_places.get(CDK_PANE).copied()) else {
+                    return Task::none();
+                };
+                if page.id != CDK_PANE || self.pane_covered() {
+                    return Task::none();
+                }
+                return webpane::close(vec![CDK_PANE.to_string()])
+                    .then(move |_| webpane::show(page.clone(), at))
+                    .map(Message::PaneShown);
+            }
+            Message::CdkRecord(on) => {
+                if on {
+                    if self.cdk_recording.is_some() {
+                        return Task::none();
+                    }
+                    let dir = crate::settings::app_dir().join("captures");
+                    if let Err(e) = std::fs::create_dir_all(&dir) {
+                        self.cdk_recorded = Some(Err(format!("Couldn't make the recordings folder ({e})")));
+                        return Task::none();
+                    }
+                    let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
+                    let file = dir.join(format!("cdk-{stamp}.har"));
+                    self.cdk_recording = Some((file.clone(), std::time::Instant::now()));
+                    self.cdk_recorded = None;
+                    return webpane::record(CDK_PANE.to_string(), Some(file), vec!["connectcdk.com".to_string()])
+                        .map(|r| Message::CdkRecorded(true, r));
+                }
+                if self.cdk_recording.is_none() {
+                    return Task::none();
+                }
+                return webpane::record(CDK_PANE.to_string(), None, Vec::new()).map(|r| Message::CdkRecorded(false, r));
+            }
+            Message::CdkRecorded(started, r) => match (started, r) {
+                (true, Ok(_)) => {}
+                (true, Err(e)) => {
+                    self.cdk_recording = None;
+                    self.cdk_recorded = Some(Err(e));
+                }
+                (false, r) => {
+                    if let Some((file, _)) = self.cdk_recording.take() {
+                        self.cdk_recorded = Some(r.map(|n| (file, n)));
+                    }
+                }
+            },
+            Message::CdkRecordTick => {
+                if self.cdk_recording.as_ref().is_some_and(|(_, since)| since.elapsed() >= CDK_RECORD_FOR) {
+                    return self.update(Message::CdkRecord(false));
+                }
+            }
+            Message::CdkShowRecording => {
+                let dir = crate::settings::app_dir().join("captures");
+                let _ = ford_ui::open_external(&dir.to_string_lossy());
+            }
             Message::ReloadPane => {
                 if let Some(id) = self.pane_shown.clone() {
                     return quiet(webpane::reload(id));
@@ -4261,6 +4344,12 @@ impl App {
                 Subscription::none()
             },
             iced::window::open_events().map(|_| Message::WindowOpened),
+            // recording the CDK page: its time shown
+            if self.cdk_recording.is_some() {
+                iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::CdkRecordTick)
+            } else {
+                Subscription::none()
+            },
             iced::time::every(std::time::Duration::from_secs(15 * 60)).map(|_| Message::Report(ReportMsg::Count)),
             iced::time::every(std::time::Duration::from_secs(60 * 60)).map(|_| Message::AccountCheckin),
             iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::CheckLinks),

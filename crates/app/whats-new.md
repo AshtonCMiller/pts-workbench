@@ -8,6 +8,14 @@
   leave older ones here.
 -->
 
+## v0.6.5
+
+# Improvements
+- **CDK Integration:** A **CDK** tab at the top, next to Workbench: CDK's Electronic Time Clock right in the app. Sign in to Unify
+  once there and it stays signed in; clock in and out as you would in Unify.
+- **Record for review** on the CDK tab: saves what the Time Clock page sends to CDK while you clock in or out,
+  so it can be looked at later. Your PIN, sign-ins and cookies are left out. This will be used to move the CDK Integration into a more native view.
+
 ## v0.6.2
 
 # Improvements

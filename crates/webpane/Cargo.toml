@@ -16,8 +16,9 @@ keyring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
-# Windows: the web view (WebView2) handed the app's sign-in cookies (wry has no way to yet). The same versions wry 0.47
+# Windows: the web view (WebView2) handed the app's sign-in cookies (wry has no way to yet), and its requests recorded
+# (capture.rs, through its DevTools Protocol). The same versions wry 0.47
 # uses, so the types match.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.33"
-windows = { version = "0.58", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_WinRT"] }
