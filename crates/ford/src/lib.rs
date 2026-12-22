@@ -28,6 +28,7 @@ pub mod manual;
 pub mod oasis;
 pub mod rotunda;
 pub mod specs;
+pub mod svc;
 pub mod tsb;
 pub mod vehicle;
 pub mod wiring;
@@ -219,6 +220,8 @@ pub struct Ford {
     features: Arc<Mutex<HashMap<String, (Instant, Option<String>)>>>,
     /// Each VIN's wiring book, once read (see wiring.rs)
     wiring: wiring::InfoCache,
+    /// Each VIN's FSA software verification form, and when it was read (see svc.rs)
+    svc_forms: Arc<Mutex<HashMap<String, (Instant, svc::SvcForm)>>>,
 }
 
 impl Ford {
@@ -237,6 +240,7 @@ impl Ford {
             slts_codes: Arc::default(),
             features: Arc::default(),
             wiring: Arc::default(),
+            svc_forms: Arc::default(),
         })
     }
 
@@ -272,6 +276,7 @@ impl Ford {
         self.diag.lock().expect("diag lock").clear();
         self.features.lock().expect("features lock").clear();
         self.wiring.lock().expect("wiring lock").clear();
+        self.svc_forms.lock().expect("svc lock").clear();
     }
 
     pub(crate) fn url(&self, path: &str) -> Result<Url> {

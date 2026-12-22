@@ -8,6 +8,11 @@
   leave older ones here.
 -->
 
+## v0.6.2
+
+# Improvements
+- Re-implemented the 'Get SVC' button in Oasis.
+
 ## v0.6.1
 
 # Improvements

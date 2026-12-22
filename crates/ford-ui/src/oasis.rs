@@ -4,16 +4,21 @@
 //!               (open field service actions, warning messages)
 //!   Vehicle information   Ford's fields in cards (Vehicle, Powertrain, Paint…); click a value to copy it
 //!   Field service actions the open recalls, each with Copy FSA; click one (or one of Ford's notices) to open it
-//!                         in a Service Manual tab of its own (its dealer bulletin, instructions…)
+//!                         in a Service Manual tab of its own (its dealer bulletin, instructions…). The ones on
+//!                         Ford's FSA Software Verification Form get Retrieve SVC (ford::svc: the software
+//!                         validation code, with the dealer code from Settings; copied when it comes, and kept)
 //!   Warning messages
 //!   Warranty coverage     each coverage checked against the warranty start and the odometer (typed in here)
 //!
 //!   Connected vehicle data   the vehicle's latest status (crate::connected), its odometer used for the warranty
 //!                            when none is typed in
 //!
-//! Read when the tab is first shown, and again with Refresh. (The vehicle's picture and Retrieve SVC come later.)
+//! Read when the tab is first shown, and again with Refresh. (The vehicle's picture comes later.)
+
+use std::collections::HashMap;
 
 use chrono::NaiveDate;
+use ford::svc::{Svc, SvcForm};
 use ford::oasis::{self, Coverage, Field, Oasis, Standing};
 use iced::widget::{Column, Row, Space, button, column, container, horizontal_space, row, text, text_input};
 use iced::{Alignment, Color, Element, Length, Task};
@@ -39,6 +44,24 @@ pub struct OasisView {
     /// The vehicle is being opened in PTS (to set it up), and whether that's been tried already
     pub setting_up: bool,
     pub set_up_tried: bool,
+    /// Ford's FSA Software Verification Form for the VIN: which FSAs need an SVC (read after OASIS, when it has
+    /// open FSAs)
+    pub svc_form: Option<Result<SvcForm, FordError>>,
+    /// Each FSA's SVC, asked for (or kept from before)
+    pub svc: HashMap<String, SvcState>,
+}
+
+/// An FSA's software validation code
+#[derive(Debug, Clone, PartialEq)]
+pub enum SvcState {
+    Asking,
+    /// The code (and when it was retrieved before, ms since 1970: none if just now)
+    Code(String, Option<i64>),
+    /// The updates aren't done: which modules, and their status
+    Incomplete { modules: String, detail: String },
+    /// Ford's own form only (its address)
+    UsePts(String),
+    Failed(FordError),
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +78,11 @@ pub enum OasisMsg {
     OpenNotice(usize),
     /// The connected vehicle data shown here (the app hands it to the Connected Vehicle tab's own state)
     Cv(ConnectedMsg),
+    /// The FSA Software Verification Form, read; an FSA's SVC asked for, and Ford's answer; Ford's form opened
+    SvcForm(Result<SvcForm, FordError>),
+    GetSvc(String),
+    GotSvc(String, Result<Svc, FordError>),
+    OpenSvcForm(String),
 }
 
 impl OasisView {
@@ -87,9 +115,24 @@ impl OasisView {
                 self.loading = false;
                 match r {
                     Ok(o) => {
+                        let open_fsas = !o.fsa.items.is_empty();
                         self.data = Some(o);
                         self.error = None;
                         self.loaded_at = Some(crate::now());
+                        // which of its FSAs need an SVC (and the codes kept from before)
+                        if open_fsas {
+                            for (fsa, (code, at)) in env.ford.svc_saved(&self.vin) {
+                                self.svc.entry(fsa).or_insert(SvcState::Code(code, Some(at)));
+                            }
+                            let (ford, vin) = (env.ford.clone(), self.vin.clone());
+                            return (
+                                Task::perform(
+                                    async move { ford.svc_form(&vin).await.map_err(FordError::from) },
+                                    OasisMsg::SvcForm,
+                                ),
+                                outs,
+                            );
+                        }
                     }
                     // PTS hasn't shown this vehicle yet: open it there once (unseen), then try again
                     Err(FordError::NotSetUp) if !self.set_up_tried => {
@@ -138,6 +181,45 @@ impl OasisView {
             }
             // (the app handles these: they're the Connected Vehicle tab's)
             OasisMsg::Cv(_) => Task::none(),
+            OasisMsg::SvcForm(r) => {
+                self.svc_form = Some(r);
+                Task::none()
+            }
+            OasisMsg::GetSvc(fsa) => {
+                if self.svc.get(&fsa) == Some(&SvcState::Asking) {
+                    return (Task::none(), outs);
+                }
+                self.svc.insert(fsa.clone(), SvcState::Asking);
+                let (ford, vin) = (env.ford.clone(), self.vin.clone());
+                Task::perform(
+                    async move {
+                        let r = ford.svc(&vin, &fsa).await.map_err(FordError::from);
+                        (fsa, r)
+                    },
+                    |(fsa, r)| OasisMsg::GotSvc(fsa, r),
+                )
+            }
+            OasisMsg::GotSvc(fsa, r) => {
+                let state = match r {
+                    Ok(Svc::Code(c)) => {
+                        // copied straight away: it's what it's asked for
+                        outs.push(Out::Copy(c.clone(), "SVC".into()));
+                        SvcState::Code(c, None)
+                    }
+                    Ok(Svc::Incomplete { modules, detail }) => SvcState::Incomplete { modules, detail },
+                    Ok(Svc::UsePts(url)) => SvcState::UsePts(url),
+                    Ok(Svc::Failed(m)) => SvcState::Failed(FordError::Problem(m)),
+                    Err(e) => SvcState::Failed(e),
+                };
+                self.svc.insert(fsa, state);
+                Task::none()
+            }
+            OasisMsg::OpenSvcForm(url) => {
+                if let Err(e) = crate::open_external(&url) {
+                    self.svc_form = Some(Err(FordError::Problem(format!("Couldn't open Ford's form ({e})"))));
+                }
+                Task::none()
+            }
             OasisMsg::OpenNotice(i) => {
                 let notice = self.data.as_ref().and_then(|d| d.fsa.notices.get(i)).cloned();
                 if let Some((t, url)) = notice.and_then(|(t, u)| ford::doc::resolve(OASIS_PAGE, &u).map(|u| (t, u))) {
@@ -252,7 +334,7 @@ fn page<'a>(o: &'a OasisView, cv: &'a ConnectedView, today: NaiveDate) -> Elemen
         });
         page = page.push(Row::with_children(cards).spacing(12).wrap());
     }
-    page = page.push(fsa(data)).push(warnings(data)).push(warranty(o, cv, data, today));
+    page = page.push(fsa(o, data)).push(warnings(data)).push(warranty(o, cv, data, today));
     page.into()
 }
 
@@ -306,7 +388,7 @@ fn top<'a>(o: &'a OasisView, d: &'a Oasis) -> Element<'a, OasisMsg> {
     )
 }
 
-fn fsa(d: &Oasis) -> Element<'_, OasisMsg> {
+fn fsa<'a>(o: &'a OasisView, d: &'a Oasis) -> Element<'a, OasisMsg> {
     let mut c = column![h2("Field service actions (recalls)")].spacing(10);
     let f = &d.fsa;
     if !f.found {
@@ -327,7 +409,7 @@ fn fsa(d: &Oasis) -> Element<'_, OasisMsg> {
             } else {
                 button(number).padding(0).style(button::text).on_press(OasisMsg::OpenFsa(n)).into()
             };
-            row![
+            let line = row![
                 number,
                 text(i.description.as_str()).width(Length::Fill),
                 button(text("Copy FSA").size(12))
@@ -336,8 +418,11 @@ fn fsa(d: &Oasis) -> Element<'_, OasisMsg> {
                     .on_press(OasisMsg::Copy(i.number.clone(), "FSA".into())),
             ]
             .spacing(12)
-            .align_y(Alignment::Center)
-            .into()
+            .align_y(Alignment::Center);
+            match svc_row(o, &i.number) {
+                Some(svc) => column![line, svc].spacing(6).into(),
+                None => line.into(),
+            }
         }))
         .spacing(10);
         c = c.push(card(rows));
@@ -351,6 +436,81 @@ fn fsa(d: &Oasis) -> Element<'_, OasisMsg> {
         );
     }
     c.into()
+}
+
+/// An FSA's SVC line, when it's on Ford's software verification form (none otherwise): Retrieve SVC, the code,
+/// or why there isn't one
+fn svc_row<'a>(o: &'a OasisView, number: &str) -> Option<Element<'a, OasisMsg>> {
+    let form = match &o.svc_form {
+        Some(Ok(f)) => f,
+        _ => return None,
+    };
+    let f = form.get(number)?;
+    let key = f.number.clone();
+    let small = |label: &'a str, msg: OasisMsg, primary: bool| -> Element<'a, OasisMsg> {
+        button(text(label).size(12))
+            .padding([3, 10])
+            .style(if primary { button::primary } else { style::ghost })
+            .on_press(msg)
+            .into()
+    };
+    let label = text("SVC").size(12).font(style::BOLD).style(style::muted);
+    let mut r = Row::new().spacing(10).align_y(Alignment::Center).push(label);
+    r = match o.svc.get(&key) {
+        None => r.push(small("Retrieve SVC", OasisMsg::GetSvc(key.clone()), true)),
+        Some(SvcState::Asking) => r.push(text("Asking Ford…").size(12).style(style::muted)),
+        Some(SvcState::Code(code, at)) => {
+            let code_pill = container(text(code.as_str()).font(style::MONO).size(14))
+                .padding([3, 10])
+                .style(style::pill(Color::from_rgb8(0x16, 0xa3, 0x4a)));
+            let mut r = r
+                .push(
+                    button(code_pill)
+                        .padding(0)
+                        .style(button::text)
+                        .on_press(OasisMsg::Copy(code.clone(), "SVC".into())),
+                )
+                .push(small("Copy SVC", OasisMsg::Copy(code.clone(), "SVC".into()), true))
+                .push(small("Ask again", OasisMsg::GetSvc(key.clone()), false));
+            if at.is_some() {
+                r = r.push(text("retrieved before").size(11).style(style::muted));
+            } else {
+                r = r.push(text("copied").size(11).style(style::muted));
+            }
+            r
+        }
+        Some(SvcState::Incomplete { modules, detail }) => {
+            let why = [
+                (!modules.is_empty()).then(|| format!("modules: {modules}")),
+                (!detail.is_empty()).then(|| detail.clone()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+            r.push(pill("Conditions not met", [0xd9, 0x77, 0x06]))
+                .push(text(why).size(12).style(style::muted).width(Length::Fill))
+                .push(small("Try again", OasisMsg::GetSvc(key.clone()), false))
+        }
+        Some(SvcState::UsePts(url)) => r
+            .push(text("Ford checks this one on its own form.").size(12).style(style::muted))
+            .push(small("Open Ford's form", OasisMsg::OpenSvcForm(url.clone()), false)),
+        Some(SvcState::Failed(FordError::SignedOut)) => r
+            .push(text("Sign in to PTS to get it.").size(12).style(style::muted))
+            .push(small("Sign in", OasisMsg::SignIn, false)),
+        Some(SvcState::Failed(e)) => r
+            .push(text(format!("Couldn't get it: {}", e.text())).size(12).style(style::muted).width(Length::Fill))
+            .push(small("Try again", OasisMsg::GetSvc(key.clone()), false)),
+    };
+    if f.some {
+        r = r.push(
+            text("** some vehicles in this FSA don't need it: check its instructions")
+                .size(11)
+                .style(style::muted),
+        );
+    }
+    // (lined up under the description)
+    Some(container(r).padding(iced::Padding { left: 4.0, ..Default::default() }).into())
 }
 
 fn warnings(d: &Oasis) -> Element<'_, OasisMsg> {
